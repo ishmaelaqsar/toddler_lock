@@ -38,7 +38,9 @@ class PlainFixtureActivity : FixtureActivity()
 class ImmersiveFixtureActivity : FixtureActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.insetsController?.run {
+        // The window has no content view, so it has no decor view yet: `window.insetsController`
+        // throws here. `window.decorView` makes the decor view first.
+        window.decorView.windowInsetsController?.run {
             systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             hide(WindowInsets.Type.systemBars())
         }
