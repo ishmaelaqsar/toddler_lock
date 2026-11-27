@@ -8,6 +8,7 @@ import android.content.Intent
 import android.graphics.Point
 import android.graphics.Rect
 import android.graphics.Region
+import android.graphics.RegionIterator
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -23,8 +24,8 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Configurator
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.UiObject2
 import dev.aqsar.toddlerlock.core.Box
 import dev.aqsar.toddlerlock.core.Pin
 import dev.aqsar.toddlerlock.core.SYSTEM_UI
@@ -188,10 +189,16 @@ class ShieldTest {
     fun guardReturnsFromAForeignApp() {
         start(PlainFixtureActivity::class.java)
         lock(Touch.ALLOWED)
+        val startedMs = SystemClock.uptimeMillis()
         startSettings()
-        // The guard opens the launch activity of the allowed package, which is not the fixture.
-        val back = waitFor(GUARD_MS) { onMain { resumedActivity() } != null }
-        assertTrue("The allowed app is not in front again. ${inFront()}", back)
+        val gone = waitFor(GUARD_MS) { device.currentPackageName.let { it != null && it != SETTINGS } }
+        val goneMs = SystemClock.uptimeMillis() - startedMs
+        // The guard opens the launch activity of the allowed package, which is not the fixture. Its
+        // cold start can take longer than the guard.
+        val back = waitFor { onMain { resumedActivity() } != null }
+        val backMs = SystemClock.uptimeMillis() - startedMs
+        val times = "Settings left the front: $gone, after $goneMs ms. The allowed app came back: $back, after $backMs ms."
+        assertTrue("$times ${inFront()}", gone && back)
     }
 
     @Test
@@ -210,9 +217,14 @@ class ShieldTest {
         start(PlainFixtureActivity::class.java)
         val shield = lock(Touch.ALLOWED, limitMs = SHORT_LIMIT_MS)
         waitShown(shield.done)
-        tapAt(middle, lockTakes = true)
+        // The tap runs even when the window list never shows the change, so the result tells a stale
+        // list from a tap that passes.
+        val listed = waitFor { lockRegion()?.contains(middle.x, middle.y) == true }
+        val windows = windowList()
+        device.click(middle.x, middle.y)
         SystemClock.sleep(SETTLE_MS)
-        assertEquals("Fixture touches on the time-up screen", 0, FixtureActivity.touches.get())
+        val touches = FixtureActivity.touches.get()
+        assertEquals("Fixture touches on the time-up screen. Window list takes the middle: $listed. $windows", 0, touches)
     }
 
     @Test
@@ -402,7 +414,7 @@ class ShieldTest {
     }
 
     /** The Home button of a fixture that shows its bars. */
-    private fun homeButton() = findHome(TIMEOUT_MS)?.visibleCenter ?: throw AssertionError("No Home button. ${screen()}")
+    private fun homeButton() = findHome(TIMEOUT_MS) ?: throw AssertionError("No Home button. ${screen()}")
 
     // A reveal can miss on the emulator. Each swipe gets its own wait, longer than the time the
     // transient bar stays, and a fixed number of tries still fails when the bar never shows Home.
@@ -410,15 +422,27 @@ class ShieldTest {
         assertSoon("Fixture bars hidden", true, detail = ::screen) { onMain { barsHidden() } }
         repeat(REVEAL_TRIES) {
             swipeUpFromBottom(lockTakes = false)
-            findHome(REVEAL_WAIT_MS)?.let { return it.visibleCenter }
+            findHome(REVEAL_WAIT_MS)?.let { return it }
         }
         throw AssertionError("No Home button after $REVEAL_TRIES swipes. ${screen()}")
     }
 
-    private fun findHome(timeoutMs: Long): UiObject2? {
-        var home: UiObject2? = null
-        waitFor(timeoutMs) { (device.findObject(By.desc("Home")) ?: device.findObject(By.res(HOME_ID))).also { home = it } != null }
-        return home
+    /**
+     * The centre of the Home button. The bar redraws its nodes, so a node can go stale before the
+     * read, and a stale node means a new lookup.
+     */
+    private fun findHome(timeoutMs: Long): Point? {
+        var centre: Point? = null
+        waitFor(timeoutMs) {
+            centre =
+                try {
+                    (device.findObject(By.desc("Home")) ?: device.findObject(By.res(HOME_ID)))?.visibleCenter
+                } catch (e: StaleObjectException) {
+                    null
+                }
+            centre != null
+        }
+        return centre
     }
 
     private fun swipeUpFromBottom(lockTakes: Boolean) {
@@ -528,8 +552,16 @@ class ShieldTest {
 
     private fun windowList() =
         uiAutomation().windows.joinToString(prefix = "Windows: ", postfix = ".") {
-            "${it.title} type ${it.type} region ${Region().also(it::getRegionInScreen).bounds.toShortString()}"
+            "${it.title} type ${it.type} region ${rects(Region().also(it::getRegionInScreen))}"
         }
+
+    private fun rects(region: Region): String {
+        val iterator = RegionIterator(region)
+        val rect = Rect()
+        val parts = mutableListOf<String>()
+        while (iterator.next(rect)) parts += rect.toShortString()
+        return parts.joinToString(" + ")
+    }
 
     private fun focus(): String? {
         val lines = device.executeShellCommand("dumpsys window").lineSequence()
@@ -579,6 +611,7 @@ class ShieldTest {
 
     private companion object {
         const val SERVICE = "dev.aqsar.toddlerlock/.LockService"
+        const val SETTINGS = "com.android.settings"
         const val TIMEOUT_MS = 15_000L
         const val SETTLE_MS = 2_000L
         const val GUARD_MS = 2_000L

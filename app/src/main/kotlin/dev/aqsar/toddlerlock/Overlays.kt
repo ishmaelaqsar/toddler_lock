@@ -238,18 +238,17 @@ class ShieldView(
 
     private fun showsApps() = session.touch == Touch.ALLOWED && session.multiApp && !session.timeUp
 
-    // Outside the region, a touch goes to the window under the shield. A null region is the full window.
+    // Outside the region, a touch goes to the window under the shield. The full window is an explicit
+    // region, not null: null resets through a separate window manager call (clearTouchableRegion), so
+    // each state uses the same call.
     private fun applyTouchableRegion() {
-        val region =
+        val boxes =
             if (session.touch == Touch.BLOCKED || session.timeUp || dialogOpen()) {
-                null
+                listOf(Box(0, 0, width, height))
             } else {
-                Region().apply {
-                    for (box in listOfNotNull(strips.top, strips.bottom, strips.left, strips.right, icon, apps.takeIf { showsApps() })) {
-                        op(box.left, box.top, box.right, box.bottom, Region.Op.UNION)
-                    }
-                }
+                listOfNotNull(strips.top, strips.bottom, strips.left, strips.right, icon, apps.takeIf { showsApps() })
             }
+        val region = Region().apply { for (box in boxes) op(box.left, box.top, box.right, box.bottom, Region.Op.UNION) }
         rootSurfaceControl?.setTouchableRegion(region)
     }
 
