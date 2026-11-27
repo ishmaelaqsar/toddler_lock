@@ -18,8 +18,10 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
+import dev.aqsar.toddlerlock.core.Pin
 import dev.aqsar.toddlerlock.core.Session
 import dev.aqsar.toddlerlock.core.Touch
+import dev.aqsar.toddlerlock.core.UnlockCheck
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,6 +40,8 @@ import java.util.regex.Pattern
 class ShieldTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private lateinit var device: UiDevice
+    private val prefs by lazy { Prefs(instrumentation.targetContext) }
+    private val middle by lazy { Point(display.centerX(), display.centerY()) }
 
     // UiDevice.displayHeight might leave out the taskbar, so the gestures use the full display.
     private val display by lazy {
@@ -55,6 +59,11 @@ class ShieldTest {
         device.executeShellCommand("settings put secure enabled_accessibility_services $SERVICE")
         device.executeShellCommand("settings put secure accessibility_enabled 1")
         assertTrue("LockService is not connected", waitFor { LockService.instance != null })
+        // Each test starts from the default settings, whatever an earlier test set.
+        prefs.limitMinutes = 0
+        prefs.check = UnlockCheck.HOLD_ONLY
+        prefs.holdSeconds = 2
+        prefs.pin = null
     }
 
     @After
@@ -103,15 +112,15 @@ class ShieldTest {
     }
 
     @Test
-    fun holdAfterARevealEndsTheLock() {
+    fun holdThenEndLockEndsTheLock() {
         start(PlainFixtureActivity::class.java)
         val shield = lock()
-        val icon = onMain { centre(shield.holdRing) }
-        device.click(display.centerX(), display.centerY())
-        device.swipe(icon.x, icon.y, icon.x, icon.y, HOLD_STEPS)
+        hold(shield, revealAt = middle)
+        waitShown(shield.panel)
+        tap(shield.panel.endLock)
         assertTrue(waitFor { LockService.instance?.locked == false })
         assertEquals(0, FixtureActivity.touches.get())
-        device.click(display.centerX(), display.centerY())
+        device.click(middle.x, middle.y)
         assertTrue(waitFor { FixtureActivity.touches.get() == 1 })
     }
 
@@ -122,6 +131,7 @@ class ShieldTest {
         val icon = onMain { centre(shield.holdRing) }
         device.swipe(icon.x, icon.y, icon.x, icon.y, RESTING_STEPS)
         assertTrue(LockService.instance?.locked == true)
+        assertFalse(onMain { shield.panel.isShown })
         assertEquals(0, FixtureActivity.touches.get())
     }
 
@@ -165,15 +175,67 @@ class ShieldTest {
     }
 
     @Test
-    fun holdInAnAllowedSessionEndsTheLock() {
+    fun holdThenEndLockInAnAllowedSession() {
         start(PlainFixtureActivity::class.java)
         val shield = lock(Touch.ALLOWED)
         val strip = onMain { shield.strips.bottom }!!
-        val icon = onMain { centre(shield.holdRing) }
-        device.click((strip.left + strip.right) / 2, (strip.top + strip.bottom) / 2)
-        device.swipe(icon.x, icon.y, icon.x, icon.y, HOLD_STEPS)
+        hold(shield, revealAt = Point((strip.left + strip.right) / 2, (strip.top + strip.bottom) / 2))
+        waitShown(shield.panel)
+        tap(shield.panel.endLock)
         assertTrue(waitFor { LockService.instance?.locked == false })
         assertEquals(0, FixtureActivity.touches.get())
+    }
+
+    @Test
+    fun timeUpScreenBlocksAContentTap() {
+        start(PlainFixtureActivity::class.java)
+        val shield = lock(Touch.ALLOWED, limitMs = SHORT_LIMIT_MS)
+        waitShown(shield.done)
+        device.click(middle.x, middle.y)
+        SystemClock.sleep(SETTLE_MS)
+        assertEquals(0, FixtureActivity.touches.get())
+    }
+
+    @Test
+    fun allowTouchInThePanelPassesAContentTap() {
+        start(PlainFixtureActivity::class.java)
+        val shield = lock()
+        hold(shield, revealAt = middle)
+        waitShown(shield.panel)
+        tap(shield.panel.touch)
+        assertTrue(waitFor { LockService.instance?.session?.touch == Touch.ALLOWED })
+        device.click(middle.x, middle.y)
+        assertTrue("A content tap did not reach the fixture", waitFor { FixtureActivity.touches.get() == 1 })
+        assertTrue(LockService.instance?.locked == true)
+    }
+
+    @Test
+    fun digitsCheckOpensThePanel() {
+        prefs.check = UnlockCheck.DIGITS
+        start(PlainFixtureActivity::class.java)
+        val shield = lock()
+        hold(shield, revealAt = middle)
+        waitShown(shield.keypad)
+        for (digit in onMain {
+            shield.keypad.code.text
+                .toString()
+        }) {
+            tap(shield.keypad.keys[digit.digitToInt()])
+        }
+        waitShown(shield.panel)
+    }
+
+    @Test
+    fun pinCheckOpensThePanel() {
+        prefs.check = UnlockCheck.PIN
+        prefs.pin = Pin.create("2468", ByteArray(Pin.SALT_BYTES))
+        start(PlainFixtureActivity::class.java)
+        val shield = lock()
+        hold(shield, revealAt = middle)
+        waitShown(shield.keypad)
+        assertFalse(onMain { shield.keypad.code.isShown })
+        for (digit in "2468") tap(shield.keypad.keys[digit.digitToInt()])
+        waitShown(shield.panel)
     }
 
     private fun start(fixture: Class<out Activity>) {
@@ -185,12 +247,16 @@ class ShieldTest {
 
     // A shield test keeps no app, so the guard only closes the shade. A touch-allowed test keeps the
     // fixture, so the guard is on.
-    private fun lock(touch: Touch = Touch.BLOCKED): ShieldView {
+    private fun lock(
+        touch: Touch = Touch.BLOCKED,
+        limitMs: Long? = null,
+    ): ShieldView {
         val allowed = if (touch == Touch.BLOCKED) emptySet() else setOf(instrumentation.targetContext.packageName)
+        val session = Session(allowed, touch).withLimit(SystemClock.elapsedRealtime(), limitMs)
         val shield =
             onMain {
                 LockService.instance!!
-                    .apply { startLock(Session(allowed, touch)) }
+                    .apply { startLock(session) }
                     .overlays!!
                     .shield
             }
@@ -199,6 +265,23 @@ class ShieldTest {
         FixtureActivity.touches.set(0)
         return shield
     }
+
+    /** A tap that reveals the icon, then a press on it for longer than the hold time. */
+    private fun hold(
+        shield: ShieldView,
+        revealAt: Point,
+    ) {
+        val icon = onMain { centre(shield.holdRing) }
+        device.click(revealAt.x, revealAt.y)
+        device.swipe(icon.x, icon.y, icon.x, icon.y, HOLD_STEPS)
+    }
+
+    private fun tap(view: View) {
+        val point = onMain { centre(view) }
+        device.click(point.x, point.y)
+    }
+
+    private fun waitShown(view: View) = assertTrue("${view.javaClass.simpleName} is not shown", waitFor { onMain { view.isShown } })
 
     private fun startSettings() {
         val output = device.executeShellCommand("am start -W -a android.settings.SETTINGS")
@@ -306,6 +389,7 @@ class ShieldTest {
         const val TIMEOUT_MS = 15_000L
         const val SETTLE_MS = 2_000L
         const val GUARD_MS = 2_000L
+        const val SHORT_LIMIT_MS = 2_000L
         const val SWIPE_STEPS = 20
         const val REVEAL_TRIES = 3
         const val REVEAL_WAIT_MS = 4_000L

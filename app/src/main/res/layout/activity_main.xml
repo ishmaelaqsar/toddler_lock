@@ -12,11 +12,20 @@
 
         <TextView
             style="@style/Row.Title"
-            android:text="@string/apps_title" />
+            android:text="@string/start_title" />
 
         <TextView
             style="@style/Row"
             android:text="@string/apps_hint" />
+
+        <TextView
+            style="@style/Row"
+            android:text="@string/limit_title" />
+
+        <RadioGroup
+            android:id="@+id/limit"
+            style="@style/Row"
+            android:orientation="horizontal" />
 
         <Button
             android:id="@+id/start"
@@ -28,6 +37,50 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical" />
+
+        <TextView
+            style="@style/Row.Title"
+            android:text="@string/unlock_settings_title" />
+
+        <TextView
+            style="@style/Row"
+            android:text="@string/check_title" />
+
+        <RadioGroup
+            android:id="@+id/check"
+            style="@style/Row"
+            android:orientation="vertical" />
+
+        <TextView
+            style="@style/Row"
+            android:text="@string/hold_title" />
+
+        <RadioGroup
+            android:id="@+id/hold"
+            style="@style/Row"
+            android:orientation="horizontal" />
+
+        <TextView
+            style="@style/Row"
+            android:text="@string/pin_title" />
+
+        <TextView
+            android:id="@+id/pin_status"
+            style="@style/Row" />
+
+        <EditText
+            android:id="@+id/pin"
+            style="@style/Row.Button"
+            android:ems="6"
+            android:hint="@string/pin_hint"
+            android:importantForAutofill="no"
+            android:inputType="numberPassword"
+            android:maxLength="4" />
+
+        <Button
+            android:id="@+id/save_pin"
+            style="@style/Row.Button"
+            android:text="@string/save_pin" />
 
         <TextView
             style="@style/Row.Title"

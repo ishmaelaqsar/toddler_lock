@@ -1,8 +1,6 @@
 package dev.aqsar.toddlerlock
 
-import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
-import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Insets
@@ -10,13 +8,19 @@ import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Region
 import android.os.SystemClock
+import android.view.ContextThemeWrapper
+import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
+import android.widget.TextView
+import dev.aqsar.toddlerlock.core.Ask
 import dev.aqsar.toddlerlock.core.Box
 import dev.aqsar.toddlerlock.core.Hold
+import dev.aqsar.toddlerlock.core.Session
 import dev.aqsar.toddlerlock.core.Strips
 import dev.aqsar.toddlerlock.core.Touch
 import dev.aqsar.toddlerlock.core.appsButtonBox
@@ -27,12 +31,11 @@ import kotlin.math.roundToInt
 
 /** Adds and removes the overlay window of a lock. */
 class Overlays(
-    service: AccessibilityService,
-    onUnlock: () -> Unit,
-    onApps: () -> Unit,
+    service: LockService,
+    holdMs: Long,
 ) {
     private val windowManager = service.getSystemService(WindowManager::class.java)
-    internal val shield = ShieldView(service, onUnlock, onApps)
+    internal val shield = ShieldView(service, holdMs)
 
     // Not focusable, because a focusable overlay can pause a video player.
     // MATCH_PARENT keeps the shield at display size through a rotation.
@@ -55,47 +58,76 @@ class Overlays(
 }
 
 /**
- * The full-display window of a lock. With touch blocked, it takes every touch. With touch allowed,
- * it takes the touches on the bar strips only, and the rest go to the app under it.
+ * The full-display window of a lock. With touch blocked, when the time is up, or while the keypad
+ * or the panel is open, it takes every touch. With touch allowed, it takes the touches on the bar
+ * strips only, and the rest go to the app under it.
  */
 @SuppressLint("ViewConstructor")
 class ShieldView(
-    context: Context,
-    private val onUnlock: () -> Unit,
-    private val onApps: () -> Unit,
-) : ViewGroup(context) {
-    private val hold = Hold(HOLD_MS, REVEAL_MS)
-    internal val holdRing = HoldRing(context, hold)
-    private val appsIcon = context.getDrawable(R.drawable.ic_apps)!!
+    private val service: LockService,
+    holdMs: Long,
+) : ViewGroup(service) {
+    private val hold = Hold(holdMs, REVEAL_MS)
+    private val themed = ContextThemeWrapper(service, android.R.style.Theme_DeviceDefault_DayNight)
+    internal val done =
+        TextView(service).apply {
+            setText(R.string.all_done)
+            setTextColor(Color.WHITE)
+            textSize = DONE_SP
+            gravity = Gravity.CENTER
+            visibility = GONE
+        }
+    internal val holdRing = HoldRing(service, hold)
+    internal val keypad = Keypad(themed, onRight = service::onKeypadRight, onClose = ::dialogClosed)
+    internal val panel = ParentPanel(themed, service, onClose = ::dialogClosed)
+    private val appsIcon = service.getDrawable(R.drawable.ic_apps)!!
     private val black = Paint().apply { color = Color.BLACK }
-    private var touch = Touch.BLOCKED
-    private var appsButton = false
+    private var session = Session(emptySet(), Touch.BLOCKED)
     internal var strips = Strips(null, null, null, null)
         private set
     private var icon = Box(0, 0, 0, 0)
     private var apps = Box(0, 0, 0, 0)
     private val finish =
         Runnable {
-            if (hold.complete(SystemClock.uptimeMillis())) onUnlock()
+            if (hold.complete(SystemClock.uptimeMillis())) service.onHold()
         }
 
     init {
         setWillNotDraw(false)
+        addView(done)
         addView(holdRing)
+        addView(keypad)
+        addView(panel)
     }
 
-    /** A mode change is a new touchable region and a redraw, with no window added or removed. */
-    fun setMode(
-        touch: Touch,
-        appsButton: Boolean,
-    ) {
-        this.touch = touch
-        this.appsButton = appsButton
+    /** A session change is a new touchable region and a redraw, with no window added or removed. */
+    fun show(session: Session) {
+        this.session = session
+        done.visibility = if (session.timeUp) VISIBLE else GONE
         applyTouchableRegion()
         invalidate()
     }
 
-    @SuppressLint("DrawAllocation") // Measure runs only when the window attaches or changes size.
+    fun openKeypad(ask: Ask) {
+        holdRing.visibility = INVISIBLE
+        keypad.open(ask.shown, ask.challenge)
+        applyTouchableRegion()
+    }
+
+    fun openPanel() {
+        holdRing.visibility = INVISIBLE
+        panel.open(session)
+        applyTouchableRegion()
+    }
+
+    private fun dialogClosed() {
+        if (!dialogOpen()) holdRing.visibility = VISIBLE
+        applyTouchableRegion()
+    }
+
+    private fun dialogOpen() = keypad.visibility == VISIBLE || panel.visibility == VISIBLE
+
+    @SuppressLint("DrawAllocation") // Measure runs on a size change or a dialog change, not on each frame.
     override fun onMeasure(
         widthSpec: Int,
         heightSpec: Int,
@@ -128,6 +160,11 @@ class ShieldView(
             MeasureSpec.makeMeasureSpec(icon.width, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(icon.height, MeasureSpec.EXACTLY),
         )
+        done.measure(widthSpec, heightSpec)
+        val atMostWidth = MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST)
+        val atMostHeight = MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST)
+        keypad.measure(atMostWidth, atMostHeight)
+        panel.measure(atMostWidth, atMostHeight)
     }
 
     override fun onLayout(
@@ -138,29 +175,47 @@ class ShieldView(
         b: Int,
     ) {
         holdRing.layout(icon.left, icon.top, icon.right, icon.bottom)
+        done.layout(0, 0, r - l, b - t)
+        centre(keypad)
+        centre(panel)
         applyTouchableRegion()
+    }
+
+    private fun centre(child: View) {
+        val left = (width - child.measuredWidth) / 2
+        val top = (height - child.measuredHeight) / 2
+        child.layout(left, top, left + child.measuredWidth, top + child.measuredHeight)
     }
 
     // The navigation strips are opaque, so they replace the system bar as the bar the child sees.
     override fun onDraw(canvas: Canvas) {
-        if (touch == Touch.BLOCKED) return
-        canvas.fill(strips.bottom)
-        canvas.fill(strips.left)
-        canvas.fill(strips.right)
-        if (appsButton) appsIcon.draw(canvas)
+        when {
+            session.timeUp -> {
+                canvas.drawColor(CALM_COLOUR)
+            }
+
+            session.touch == Touch.ALLOWED -> {
+                canvas.fill(strips.bottom)
+                canvas.fill(strips.left)
+                canvas.fill(strips.right)
+                if (showsApps()) appsIcon.draw(canvas)
+            }
+        }
     }
 
     // The shield routes each pointer itself. Child dispatch gives the icon no press while a hand is
-    // already on the screen, and gives it a finger that lands elsewhere during a hold.
+    // already on the screen, and gives it a finger that lands elsewhere during a hold. The keypad and
+    // the panel are plain views, so they get the normal dispatch.
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (dialogOpen()) return super.dispatchTouchEvent(event)
         val index = event.actionIndex
         val pointer = event.getPointerId(index)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val x = event.getX(index)
                 val y = event.getY(index)
-                if (showsApps() && apps.contains(x, y)) onApps()
-                if (hold.down(pointer, icon.contains(x, y), event.eventTime)) postDelayed(finish, HOLD_MS)
+                if (showsApps() && apps.contains(x, y)) service.openHome()
+                if (hold.down(pointer, icon.contains(x, y), event.eventTime)) postDelayed(finish, hold.holdMs)
                 holdRing.postInvalidateDelayed(REVEAL_MS)
             }
 
@@ -178,16 +233,19 @@ class ShieldView(
         return true
     }
 
-    private fun showsApps() = touch == Touch.ALLOWED && appsButton
+    @SuppressLint("ClickableViewAccessibility") // With a dialog open, a touch outside its buttons stops here.
+    override fun onTouchEvent(event: MotionEvent) = true
+
+    private fun showsApps() = session.touch == Touch.ALLOWED && session.multiApp && !session.timeUp
 
     // Outside the region, a touch goes to the window under the shield. A null region is the full window.
     private fun applyTouchableRegion() {
         val region =
-            if (touch == Touch.BLOCKED) {
+            if (session.touch == Touch.BLOCKED || session.timeUp || dialogOpen()) {
                 null
             } else {
                 Region().apply {
-                    for (box in listOfNotNull(strips.top, strips.bottom, strips.left, strips.right, icon, apps.takeIf { appsButton })) {
+                    for (box in listOfNotNull(strips.top, strips.bottom, strips.left, strips.right, icon, apps.takeIf { showsApps() })) {
                         op(box.left, box.top, box.right, box.bottom, Region.Op.UNION)
                     }
                 }
@@ -202,8 +260,9 @@ class ShieldView(
     private fun Insets.toBox() = Box(left, top, right, bottom)
 
     private companion object {
-        const val HOLD_MS = 2_000L
         const val REVEAL_MS = 3_000L
         const val MIN_BUTTON_DP = 48
+        const val DONE_SP = 64f
+        const val CALM_COLOUR = 0xFF27445C.toInt()
     }
 }

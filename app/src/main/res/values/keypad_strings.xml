@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="keypad_prompt">Type these digits to unlock</string>
+    <string name="keypad_pin_prompt">Type your PIN to unlock</string>
+    <string name="keypad_wrong">Wrong entry. Type it again.</string>
+    <string name="keypad_digit">%d</string>
+    <string name="keypad_dot">•</string>
+</resources>

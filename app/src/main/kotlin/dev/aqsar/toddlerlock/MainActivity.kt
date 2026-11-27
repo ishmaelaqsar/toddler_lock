@@ -13,13 +13,19 @@ import android.provider.Settings
 import android.view.View
 import android.view.accessibility.AccessibilityManager
 import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.TextView
+import dev.aqsar.toddlerlock.core.Pin
+import dev.aqsar.toddlerlock.core.UnlockCheck
+import java.security.SecureRandom
 import kotlin.math.roundToInt
 
-/** The app picker and the setup checklist. */
+/** The lock start, the unlock settings, and the setup checklist. */
 class MainActivity : Activity() {
-    private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
+    private val prefs by lazy { Prefs(this) }
     private val boxes = mutableListOf<CheckBox>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -27,6 +33,21 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
         findViewById<View>(R.id.start).setOnClickListener { start() }
         showApps()
+        choices(R.id.limit, LIMIT_MINUTES, prefs.limitMinutes, {
+            if (it ==
+                0
+            ) {
+                getString(R.string.limit_off)
+            } else {
+                getString(R.string.minutes, it)
+            }
+        }) {
+            prefs.limitMinutes = it
+        }
+        choices(R.id.check, UnlockCheck.entries, prefs.check, { getString(checkLabel(it)) }) { prefs.check = it }
+        choices(R.id.hold, HOLD_SECONDS, prefs.holdSeconds, { getString(R.string.seconds, it) }) { prefs.holdSeconds = it }
+        findViewById<View>(R.id.save_pin).setOnClickListener { savePin() }
+        showPinStatus()
         for (id in intArrayOf(R.id.accessibility_settings, R.id.accessibility_settings_others)) {
             findViewById<View>(id).setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         }
@@ -51,7 +72,7 @@ class MainActivity : Activity() {
     }
 
     private fun showApps() {
-        val saved = prefs.getStringSet(ALLOWED, emptySet())!!
+        val saved = prefs.allowed
         val size = (ICON_DP * resources.displayMetrics.density).roundToInt()
         val list = findViewById<LinearLayout>(R.id.apps)
         packageManager
@@ -79,9 +100,60 @@ class MainActivity : Activity() {
     private fun picked() = boxes.filter { it.isChecked }.map { it.tag as String }.toSet()
 
     private fun save() {
-        prefs.edit().putStringSet(ALLOWED, picked()).apply()
+        prefs.allowed = picked()
         refreshStart()
     }
+
+    private fun <T> choices(
+        groupId: Int,
+        values: List<T>,
+        selected: T,
+        label: (T) -> String,
+        onPick: (T) -> Unit,
+    ) {
+        val group = findViewById<RadioGroup>(groupId)
+        for (value in values) {
+            group.addView(
+                RadioButton(this).apply {
+                    // RadioGroup tracks the checked button by ID, and it needs the ID before addView.
+                    id = View.generateViewId()
+                    text = label(value)
+                    isChecked = value == selected
+                    setOnClickListener { onPick(value) }
+                },
+            )
+        }
+    }
+
+    private fun checkLabel(check: UnlockCheck) =
+        when (check) {
+            UnlockCheck.HOLD_ONLY -> R.string.check_hold
+            UnlockCheck.DIGITS -> R.string.check_digits
+            UnlockCheck.PIN -> R.string.check_pin
+        }
+
+    private fun savePin() {
+        val field = findViewById<EditText>(R.id.pin)
+        val pin = field.text.toString()
+        if (!Pin.valid(pin)) {
+            field.error = getString(R.string.pin_invalid)
+            return
+        }
+        prefs.pin = Pin.create(pin, ByteArray(Pin.SALT_BYTES).also(SecureRandom()::nextBytes))
+        field.text.clear()
+        showPinStatus()
+    }
+
+    private fun showPinStatus() =
+        findViewById<TextView>(R.id.pin_status).setText(
+            if (prefs.pin !=
+                null
+            ) {
+                R.string.pin_set
+            } else {
+                R.string.pin_none
+            },
+        )
 
     private fun refreshStart() {
         findViewById<View>(R.id.start).isEnabled = picked().isNotEmpty() && LockService.instance != null
@@ -118,8 +190,8 @@ class MainActivity : Activity() {
 
     private companion object {
         const val NAV_THREE_BUTTON = 0
-        const val PREFS = "toddler_lock"
-        const val ALLOWED = "allowed"
         const val ICON_DP = 40
+        val LIMIT_MINUTES = listOf(0, 10, 20, 30, 45, 60)
+        val HOLD_SECONDS = listOf(2, 3, 5)
     }
 }

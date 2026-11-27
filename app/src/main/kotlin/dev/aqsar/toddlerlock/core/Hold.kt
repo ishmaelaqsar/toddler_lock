@@ -8,7 +8,7 @@ package dev.aqsar.toddlerlock.core
  * pointer ID, so a hand elsewhere on the screen neither starts nor ends a hold.
  */
 class Hold(
-    private val holdMs: Long,
+    val holdMs: Long,
     private val revealMs: Long,
 ) {
     private var pointer = NONE
