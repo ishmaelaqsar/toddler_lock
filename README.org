@@ -1,0 +1,39 @@
+* Toddler Lock
+
+Toddler Lock is an Android app that keeps a toddler in the app or video that a parent picks.
+During a session, no touch reaches the navigation bar, the taskbar, or the status bar.
+
+The app is in development. This file covers the build only.
+
+** Build
+
+The host needs Docker. It needs no Android SDK, no Gradle, and no JDK.
+~tool/verify.sh~ runs the CI checks in a container.
+
+#+BEGIN_SRC bash
+tool/verify.sh          # ktlint, Android lint, unit tests, debug APKs
+tool/verify.sh format   # rewrite Kotlin files with ktlint
+tool/verify.sh shell    # interactive shell in the container
+#+END_SRC
+
+When ~../.signing/toddler_lock/~ exists next to the repo, ~tool/verify.sh~ signs the debug APK with the project key in it.
+Otherwise the debug APK has the default debug key.
+The key never goes in the repo.
+
+*** Gradle distribution without access to ~github.com~
+
+The Gradle wrapper downloads its distribution from ~github.com~.
+If the container cannot reach ~github.com~, run the wrapper once on a host that can, with a JDK:
+
+#+BEGIN_SRC bash
+GRADLE_USER_HOME=../.cache/gradle-home ./gradlew --version
+#+END_SRC
+
+Then copy the unpacked distribution into the Gradle volume:
+
+#+BEGIN_SRC bash
+docker run --rm --platform linux/amd64 \
+  -v toddler_lock_gradle:/g -v "$PWD/../.cache/gradle-home:/seed:ro" \
+  ghcr.io/cirruslabs/android-sdk:36 \
+  bash -c 'mkdir -p /g/wrapper && cp -a /seed/wrapper/dists /g/wrapper/'
+#+END_SRC

@@ -1,0 +1,12 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+*.jks
+*.keystore
+keystore.properties
+.idea/
+*.iml
+.DS_Store
+# A global ignore rule can hide every jar, and the wrapper needs this one.
+!gradle/wrapper/gradle-wrapper.jar

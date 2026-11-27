@@ -1,0 +1,74 @@
+name: Toddler Lock CI/CD
+
+on:
+  push:
+    branches: [master]
+
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version, for example v1.0.0
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - run: ./gradlew ktlintCheck lint testDebugUnitTest assembleDebug assembleDebugAndroidTest
+
+  build-release:
+    needs: validate
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    # Uploads the APK to the Releases page.
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # The build reads the key from the same directory layout as tool/verify.sh mounts.
+      - name: Write signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          dir="$RUNNER_TEMP/signing"
+          mkdir -p "$dir"
+          base64 -d <<< "$KEYSTORE_B64" > "$dir/release.jks"
+          printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > "$dir/keystore.properties"
+          echo "TODDLER_LOCK_SIGNING_DIR=$dir" >> "$GITHUB_ENV"
+
+      - run: ./gradlew assembleRelease
+
+      - run: mv app/build/outputs/apk/release/app-release.apk "ToddlerLock-$VERSION.apk"
+
+      - uses: ncipollo/release-action@v1
+        with:
+          tag: ${{ inputs.version }}
+          name: Release ${{ inputs.version }}
+          artifacts: ToddlerLock-${{ inputs.version }}.apk
+          allowUpdates: true
