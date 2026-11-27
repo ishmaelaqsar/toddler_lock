@@ -4,10 +4,12 @@ import android.app.Activity
 import android.app.UiAutomation
 import android.content.Intent
 import android.graphics.Point
+import android.graphics.Rect
 import android.os.SystemClock
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -16,6 +18,8 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
+import dev.aqsar.toddlerlock.core.Session
+import dev.aqsar.toddlerlock.core.Touch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,6 +62,8 @@ class ShieldTest {
         onMain { LockService.instance?.stopLock() }
         device.executeShellCommand("cmd statusbar collapse")
         device.pressHome()
+        // The next test must not start its fixture during the animation to the home screen.
+        device.waitForIdle()
     }
 
     @Test
@@ -119,6 +125,57 @@ class ShieldTest {
         assertEquals(0, FixtureActivity.touches.get())
     }
 
+    @Test
+    fun controlHomeLeavesThePlainFixture() {
+        start(PlainFixtureActivity::class.java)
+        val home = homeButton()
+        device.click(home.x, home.y)
+        assertTrue(waitFor { !FixtureActivity.resumed })
+    }
+
+    @Test
+    fun allowedSessionPassesContentTapsAndBlocksTheBars() {
+        start(PlainFixtureActivity::class.java)
+        val home = homeButton()
+        lock(Touch.ALLOWED)
+        device.click(display.centerX(), display.centerY())
+        assertTrue("A content tap did not reach the fixture", waitFor { FixtureActivity.touches.get() == 1 })
+        device.click(home.x, home.y)
+        SystemClock.sleep(SETTLE_MS)
+        assertTrue("A tap on Home left the fixture", FixtureActivity.resumed)
+        swipeDownFromTop()
+        SystemClock.sleep(1_000)
+        assertFalse("The shade is open", shadeOpen())
+    }
+
+    @Test
+    fun controlForeignAppStaysInFront() {
+        start(PlainFixtureActivity::class.java)
+        startSettings()
+        SystemClock.sleep(GUARD_MS)
+        assertFalse(FixtureActivity.resumed)
+    }
+
+    @Test
+    fun guardReturnsFromAForeignApp() {
+        start(PlainFixtureActivity::class.java)
+        lock(Touch.ALLOWED)
+        startSettings()
+        assertTrue("The fixture is not in front again", waitFor(GUARD_MS) { FixtureActivity.resumed })
+    }
+
+    @Test
+    fun holdInAnAllowedSessionEndsTheLock() {
+        start(PlainFixtureActivity::class.java)
+        val shield = lock(Touch.ALLOWED)
+        val strip = onMain { shield.strips.bottom }!!
+        val icon = onMain { centre(shield.holdRing) }
+        device.click((strip.left + strip.right) / 2, (strip.top + strip.bottom) / 2)
+        device.swipe(icon.x, icon.y, icon.x, icon.y, HOLD_STEPS)
+        assertTrue(waitFor { LockService.instance?.locked == false })
+        assertEquals(0, FixtureActivity.touches.get())
+    }
+
     private fun start(fixture: Class<out Activity>) {
         val context = instrumentation.targetContext
         context.startActivity(Intent(context, fixture).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
@@ -126,28 +183,47 @@ class ShieldTest {
         device.waitForIdle()
     }
 
-    private fun lock(): ShieldView {
+    // A shield test keeps no app, so the guard only closes the shade. A touch-allowed test keeps the
+    // fixture, so the guard is on.
+    private fun lock(touch: Touch = Touch.BLOCKED): ShieldView {
+        val allowed = if (touch == Touch.BLOCKED) emptySet() else setOf(instrumentation.targetContext.packageName)
         val shield =
             onMain {
                 LockService.instance!!
-                    .apply { startLock() }
+                    .apply { startLock(Session(allowed, touch)) }
                     .overlays!!
                     .shield
             }
         assertTrue(waitFor { onMain { shield.isLaidOut } })
+        device.waitForIdle()
         FixtureActivity.touches.set(0)
         return shield
     }
 
-    private fun revealHome(): Point {
-        assertTrue("The fixture is not immersive. ${screen()}", waitFor { onMain { barsHidden() } })
-        swipeUpFromBottom()
-        var home: UiObject2? = null
-        assertTrue("No Home button after the swipe. ${screen()}", waitFor { findHome().also { home = it } != null })
-        return home!!.visibleCenter
+    private fun startSettings() {
+        val output = device.executeShellCommand("am start -W -a android.settings.SETTINGS")
+        assertTrue(output, "Status: ok" in output)
     }
 
-    private fun findHome() = device.findObject(By.desc("Home")) ?: device.findObject(By.res(HOME_ID))
+    /** The Home button of a fixture that shows its bars. */
+    private fun homeButton() = findHome(TIMEOUT_MS)?.visibleCenter ?: throw AssertionError("No Home button. ${screen()}")
+
+    // A reveal can miss on the emulator. Each swipe gets its own wait, longer than the time the
+    // transient bar stays, and a fixed number of tries still fails when the bar never shows Home.
+    private fun revealHome(): Point {
+        assertTrue("The fixture is not immersive. ${screen()}", waitFor { onMain { barsHidden() } })
+        repeat(REVEAL_TRIES) {
+            swipeUpFromBottom()
+            findHome(REVEAL_WAIT_MS)?.let { return it.visibleCenter }
+        }
+        throw AssertionError("No Home button after $REVEAL_TRIES swipes. ${screen()}")
+    }
+
+    private fun findHome(timeoutMs: Long): UiObject2? {
+        var home: UiObject2? = null
+        waitFor(timeoutMs) { (device.findObject(By.desc("Home")) ?: device.findObject(By.res(HOME_ID))).also { home = it } != null }
+        return home
+    }
 
     private fun swipeUpFromBottom() = device.swipe(display.centerX(), display.bottom - 1, display.centerX(), display.centerY(), SWIPE_STEPS)
 
@@ -166,7 +242,7 @@ class ShieldTest {
     private fun barsHidden() =
         fixtureInsets()?.let { !it.isVisible(WindowInsets.Type.navigationBars()) && !it.isVisible(WindowInsets.Type.statusBars()) } == true
 
-    /** The screen state for a failure message: the bars of the fixture, the windows, and the clickable nodes. */
+    /** The screen state for a failure message: the bars of the fixture, the windows, and the taskbar nodes. */
     private fun screen(): String {
         val bars =
             onMain {
@@ -176,19 +252,28 @@ class ShieldTest {
                     )}, status bar ${it.isVisible(WindowInsets.Type.statusBars())}"
                 } ?: "no activity in front"
             }
-        val windows =
-            instrumentation
-                .getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
-                .windows
-                .joinToString { "${it.title} (${it.root?.packageName})" }
-        val clickable =
-            runCatching {
-                device.findObjects(By.clickable(true)).joinToString {
-                    "${it.applicationPackage} ${it.resourceName} '${it.contentDescription}'"
-                }
-            }.getOrElse { it.toString() }
-        return "Fixture bars visible: $bars. Windows: $windows. Clickable: $clickable."
+        val windows = uiAutomation().windows
+        val names = windows.joinToString { "${it.title} (${it.root?.packageName})" }
+        val taskbar = windows.firstOrNull { it.title?.toString() == "Taskbar" }?.root
+        return "Fixture bars visible: $bars. Windows: $names. Taskbar nodes: ${taskbar?.let(::nodes) ?: "no Taskbar window"}."
     }
+
+    /** Every node under [root], with its bounds and visibility, up to [MAX_NODES]. */
+    private fun nodes(root: AccessibilityNodeInfo): String {
+        val lines = mutableListOf<String>()
+
+        fun visit(node: AccessibilityNodeInfo) {
+            if (lines.size >= MAX_NODES) return
+            val bounds = Rect().also(node::getBoundsInScreen).toShortString()
+            val visible = if (node.isVisibleToUser) "visible" else "hidden"
+            lines += "${node.viewIdResourceName} '${node.contentDescription ?: node.text ?: ""}' $bounds $visible"
+            for (i in 0 until node.childCount) node.getChild(i)?.let(::visit)
+        }
+        visit(root)
+        return lines.joinToString("; ")
+    }
+
+    private fun uiAutomation() = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
 
     private fun shadeOpen() =
         device.executeShellCommand("dumpsys window").lineSequence().any { "mCurrentFocus" in it && "NotificationShade" in it }
@@ -204,8 +289,11 @@ class ShieldTest {
         return result.get()
     }
 
-    private fun waitFor(condition: () -> Boolean): Boolean {
-        val end = SystemClock.uptimeMillis() + TIMEOUT_MS
+    private fun waitFor(
+        timeoutMs: Long = TIMEOUT_MS,
+        condition: () -> Boolean,
+    ): Boolean {
+        val end = SystemClock.uptimeMillis() + timeoutMs
         while (!condition()) {
             if (SystemClock.uptimeMillis() > end) return false
             SystemClock.sleep(100)
@@ -217,7 +305,11 @@ class ShieldTest {
         const val SERVICE = "dev.aqsar.toddlerlock/.LockService"
         const val TIMEOUT_MS = 15_000L
         const val SETTLE_MS = 2_000L
+        const val GUARD_MS = 2_000L
         const val SWIPE_STEPS = 20
+        const val REVEAL_TRIES = 3
+        const val REVEAL_WAIT_MS = 4_000L
+        const val MAX_NODES = 40
 
         // UI Automator injects one step each 5 ms, so these presses last about 2.5 and 5 seconds.
         const val HOLD_STEPS = 500

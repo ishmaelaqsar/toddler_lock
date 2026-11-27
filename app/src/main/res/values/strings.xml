@@ -3,6 +3,12 @@
     <string name="app_name">Toddler Lock</string>
     <string name="service_description">Toddler Lock covers the screen, the system bars included, so that a child cannot leave the app or video. It reads only the name of the app in front. It does not read the content of the screen.</string>
     <string name="tile_label">Lock</string>
+    <string name="child_launcher_label">Apps</string>
+
+    <string name="apps_title">Apps for the child</string>
+    <string name="apps_hint">Tick the apps that the child can use. One app opens at once. Two or more apps open a grid of these apps.</string>
+    <string name="start">Start the lock</string>
+    <string name="setup_title">Setup</string>
 
     <string name="hold_to_unlock">Hold to unlock</string>
 

@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- The setup screen lists the other accessibility services that are on. -->
+    <!-- The setup screen lists the other accessibility services that are on, and the apps to pick. -->
     <queries>
         <intent>
             <action android:name="android.accessibilityservice.AccessibilityService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
 
@@ -21,6 +25,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- One instance, so a relaunch by the guard brings it back instead of adding another. -->
+        <activity
+            android:name=".ChildLauncherActivity"
+            android:exported="false"
+            android:label="@string/child_launcher_label"
+            android:launchMode="singleTask" />
 
         <service
             android:name=".LockService"

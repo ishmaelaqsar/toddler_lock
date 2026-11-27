@@ -12,13 +12,21 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.View
 import android.view.accessibility.AccessibilityManager
+import android.widget.CheckBox
+import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.roundToInt
 
-/** The setup checklist. */
+/** The app picker and the setup checklist. */
 class MainActivity : Activity() {
+    private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
+    private val boxes = mutableListOf<CheckBox>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        findViewById<View>(R.id.start).setOnClickListener { start() }
+        showApps()
         for (id in intArrayOf(R.id.accessibility_settings, R.id.accessibility_settings_others)) {
             findViewById<View>(id).setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         }
@@ -30,6 +38,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        refreshStart()
         findViewById<TextView>(R.id.nav_status).setText(if (navMode() == NAV_THREE_BUTTON) R.string.nav_ok else R.string.nav_warning)
         findViewById<TextView>(R.id.service_status).setText(if (LockService.instance != null) R.string.service_on else R.string.service_off)
         val others =
@@ -39,6 +48,51 @@ class MainActivity : Activity() {
                 .joinToString { it.resolveInfo.loadLabel(packageManager) }
         findViewById<TextView>(R.id.others_status).text =
             if (others.isEmpty()) getString(R.string.others_none) else getString(R.string.others_on, others)
+    }
+
+    private fun showApps() {
+        val saved = prefs.getStringSet(ALLOWED, emptySet())!!
+        val size = (ICON_DP * resources.displayMetrics.density).roundToInt()
+        val list = findViewById<LinearLayout>(R.id.apps)
+        packageManager
+            .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .map { it.activityInfo.applicationInfo }
+            .filter { it.packageName != packageName }
+            .distinctBy { it.packageName }
+            .map { it to it.loadLabel(packageManager).toString() }
+            .sortedBy { it.second.lowercase() }
+            .forEach { (app, label) ->
+                val box =
+                    CheckBox(this).apply {
+                        tag = app.packageName
+                        text = label
+                        isChecked = app.packageName in saved
+                        setCompoundDrawablesRelative(app.loadIcon(packageManager).apply { setBounds(0, 0, size, size) }, null, null, null)
+                        compoundDrawablePadding = size / 4
+                        setOnCheckedChangeListener { _, _ -> save() }
+                    }
+                boxes += box
+                list.addView(box)
+            }
+    }
+
+    private fun picked() = boxes.filter { it.isChecked }.map { it.tag as String }.toSet()
+
+    private fun save() {
+        prefs.edit().putStringSet(ALLOWED, picked()).apply()
+        refreshStart()
+    }
+
+    private fun refreshStart() {
+        findViewById<View>(R.id.start).isEnabled = picked().isNotEmpty() && LockService.instance != null
+    }
+
+    private fun start() {
+        val service = LockService.instance ?: return
+        service.startApps(picked())
+        // The guard never bounces the own app. If the child leaves the picked app, the setup
+        // screen must not be under it.
+        finish()
     }
 
     // No public API gives the navigation mode.
@@ -64,5 +118,8 @@ class MainActivity : Activity() {
 
     private companion object {
         const val NAV_THREE_BUTTON = 0
+        const val PREFS = "toddler_lock"
+        const val ALLOWED = "allowed"
+        const val ICON_DP = 40
     }
 }

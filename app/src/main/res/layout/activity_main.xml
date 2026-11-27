@@ -12,6 +12,29 @@
 
         <TextView
             style="@style/Row.Title"
+            android:text="@string/apps_title" />
+
+        <TextView
+            style="@style/Row"
+            android:text="@string/apps_hint" />
+
+        <Button
+            android:id="@+id/start"
+            style="@style/Row.Button"
+            android:text="@string/start" />
+
+        <LinearLayout
+            android:id="@+id/apps"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
+        <TextView
+            style="@style/Row.Title"
+            android:text="@string/setup_title" />
+
+        <TextView
+            style="@style/Row.Title"
             android:text="@string/nav_title" />
 
         <TextView

@@ -17,7 +17,7 @@ class LockTileService : TileService() {
     override fun onClick() {
         val service = LockService.instance
         if (service != null) {
-            service.startLock()
+            service.startShield()
             return
         }
         val intent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
