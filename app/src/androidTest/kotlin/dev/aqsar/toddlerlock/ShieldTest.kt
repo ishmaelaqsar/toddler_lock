@@ -6,21 +6,25 @@ import android.content.Intent
 import android.graphics.Point
 import android.os.SystemClock
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
+import androidx.test.uiautomator.UiObject2
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.atomic.AtomicReference
+import java.util.regex.Pattern
 
 /**
  * The taps go through the window order as a finger does. Each lock test repeats the gestures of a
@@ -30,6 +34,13 @@ import java.util.concurrent.atomic.AtomicReference
 class ShieldTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private lateinit var device: UiDevice
+
+    // UiDevice.displayHeight might leave out the taskbar, so the gestures use the full display.
+    private val display by lazy {
+        instrumentation.targetContext
+            .getSystemService(WindowManager::class.java)
+            .maximumWindowMetrics.bounds
+    }
 
     @Before
     fun setUp() {
@@ -90,11 +101,11 @@ class ShieldTest {
         start(PlainFixtureActivity::class.java)
         val shield = lock()
         val icon = onMain { centre(shield.holdRing) }
-        device.click(device.displayWidth / 2, device.displayHeight / 2)
+        device.click(display.centerX(), display.centerY())
         device.swipe(icon.x, icon.y, icon.x, icon.y, HOLD_STEPS)
         assertTrue(waitFor { LockService.instance?.locked == false })
         assertEquals(0, FixtureActivity.touches.get())
-        device.click(device.displayWidth / 2, device.displayHeight / 2)
+        device.click(display.centerX(), display.centerY())
         assertTrue(waitFor { FixtureActivity.touches.get() == 1 })
     }
 
@@ -129,17 +140,55 @@ class ShieldTest {
     }
 
     private fun revealHome(): Point {
+        assertTrue("The fixture is not immersive. ${screen()}", waitFor { onMain { barsHidden() } })
         swipeUpFromBottom()
-        val home = device.wait(Until.findObject(By.desc("Home")), TIMEOUT_MS)
-        assertNotNull("No Home button after the swipe", home)
-        return home.visibleCenter
+        var home: UiObject2? = null
+        assertTrue("No Home button after the swipe. ${screen()}", waitFor { findHome().also { home = it } != null })
+        return home!!.visibleCenter
     }
 
-    private fun swipeUpFromBottom() =
-        device.swipe(device.displayWidth / 2, device.displayHeight - 1, device.displayWidth / 2, device.displayHeight / 2, SWIPE_STEPS)
+    private fun findHome() = device.findObject(By.desc("Home")) ?: device.findObject(By.res(HOME_ID))
 
-    private fun swipeDownFromTop() =
-        device.swipe(device.displayWidth / 2, 0, device.displayWidth / 2, device.displayHeight / 2, SWIPE_STEPS)
+    private fun swipeUpFromBottom() = device.swipe(display.centerX(), display.bottom - 1, display.centerX(), display.centerY(), SWIPE_STEPS)
+
+    private fun swipeDownFromTop() = device.swipe(display.centerX(), display.top, display.centerX(), display.centerY(), SWIPE_STEPS)
+
+    /** Runs on the main thread. Null when no activity is in front. */
+    private fun fixtureInsets(): WindowInsets? =
+        ActivityLifecycleMonitorRegistry
+            .getInstance()
+            .getActivitiesInStage(Stage.RESUMED)
+            .firstOrNull()
+            ?.window
+            ?.decorView
+            ?.rootWindowInsets
+
+    private fun barsHidden() =
+        fixtureInsets()?.let { !it.isVisible(WindowInsets.Type.navigationBars()) && !it.isVisible(WindowInsets.Type.statusBars()) } == true
+
+    /** The screen state for a failure message: the bars of the fixture, the windows, and the clickable nodes. */
+    private fun screen(): String {
+        val bars =
+            onMain {
+                fixtureInsets()?.let {
+                    "navigation bar ${it.isVisible(
+                        WindowInsets.Type.navigationBars(),
+                    )}, status bar ${it.isVisible(WindowInsets.Type.statusBars())}"
+                } ?: "no activity in front"
+            }
+        val windows =
+            instrumentation
+                .getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+                .windows
+                .joinToString { "${it.title} (${it.root?.packageName})" }
+        val clickable =
+            runCatching {
+                device.findObjects(By.clickable(true)).joinToString {
+                    "${it.applicationPackage} ${it.resourceName} '${it.contentDescription}'"
+                }
+            }.getOrElse { it.toString() }
+        return "Fixture bars visible: $bars. Windows: $windows. Clickable: $clickable."
+    }
 
     private fun shadeOpen() =
         device.executeShellCommand("dumpsys window").lineSequence().any { "mCurrentFocus" in it && "NotificationShade" in it }
@@ -173,5 +222,6 @@ class ShieldTest {
         // UI Automator injects one step each 5 ms, so these presses last about 2.5 and 5 seconds.
         const val HOLD_STEPS = 500
         const val RESTING_STEPS = 1_000
+        val HOME_ID: Pattern = Pattern.compile(".*:id/home")
     }
 }
