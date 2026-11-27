@@ -8,6 +8,8 @@ import android.content.Intent
 import android.graphics.Point
 import android.graphics.Rect
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -46,6 +48,7 @@ class ShieldTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private lateinit var device: UiDevice
     private val prefs by lazy { Prefs(instrumentation.targetContext) }
+    private var holdNote = "No hold ran."
     private val middle by lazy { Point(display.centerX(), display.centerY()) }
 
     // UiDevice.displayHeight might leave out the taskbar, so the gestures use the full display.
@@ -138,7 +141,7 @@ class ShieldTest {
         start(PlainFixtureActivity::class.java)
         val shield = lock()
         val icon = onMain { centre(shield.holdRing) }
-        device.swipe(icon.x, icon.y, icon.x, icon.y, RESTING_STEPS)
+        press(icon, RESTING_MS)
         assertTrue(LockService.instance?.locked == true)
         assertFalse(onMain { shield.panel.isShown })
         assertEquals(0, FixtureActivity.touches.get())
@@ -180,7 +183,9 @@ class ShieldTest {
         start(PlainFixtureActivity::class.java)
         lock(Touch.ALLOWED)
         startSettings()
-        assertTrue("The fixture is not in front again", waitFor(GUARD_MS) { FixtureActivity.resumed })
+        // The guard opens the launch activity of the allowed package, which is not the fixture.
+        val back = waitFor(GUARD_MS) { onMain { resumedActivity() } != null }
+        assertTrue("The allowed app is not in front again. ${inFront()}", back)
     }
 
     @Test
@@ -275,7 +280,8 @@ class ShieldTest {
     fun controlPowerMenuOpens() {
         start(PlainFixtureActivity::class.java)
         openPowerMenu()
-        assertTrue("The power menu is not shown. ${screen()}", waitFor { powerMenuOpen() })
+        val open = waitFor { powerMenuOpen() }
+        assertTrue("The power menu is not shown. ${screen()}", open)
         device.pressBack()
     }
 
@@ -324,7 +330,40 @@ class ShieldTest {
     ) {
         val icon = onMain { centre(shield.holdRing) }
         device.click(revealAt.x, revealAt.y)
-        device.swipe(icon.x, icon.y, icon.x, icon.y, HOLD_STEPS)
+        var opened: String? = null
+        press(icon, prefs.holdSeconds * 1_000L + HOLD_MARGIN_MS) { elapsedMs ->
+            val dialog = onMain { listOf(shield.panel, shield.keypad).firstOrNull { it.isShown } }
+            if (opened == null && dialog != null) opened = "${dialog.javaClass.simpleName} opened $elapsedMs ms into the press."
+        }
+        holdNote = opened ?: "No dialog opened during the press, so the hold did not complete."
+    }
+
+    /** A finger on [point] for [ms] on the clock. A UI Automator swipe counts steps, and the time of a step differs between machines. */
+    private fun press(
+        point: Point,
+        ms: Long,
+        during: (elapsedMs: Long) -> Unit = {},
+    ) {
+        val down = SystemClock.uptimeMillis()
+        inject(down, down, MotionEvent.ACTION_DOWN, point)
+        while (SystemClock.uptimeMillis() - down < ms) {
+            during(SystemClock.uptimeMillis() - down)
+            SystemClock.sleep(POLL_MS)
+        }
+        inject(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, point)
+    }
+
+    private fun inject(
+        downTime: Long,
+        eventTime: Long,
+        action: Int,
+        point: Point,
+    ) {
+        val event = MotionEvent.obtain(downTime, eventTime, action, point.x.toFloat(), point.y.toFloat(), 0)
+        event.source = InputDevice.SOURCE_TOUCHSCREEN
+        val injected = uiAutomation().injectInputEvent(event, true)
+        event.recycle()
+        assertTrue("The injection of ${MotionEvent.actionToString(action)} failed", injected)
     }
 
     private fun tap(view: View) {
@@ -332,7 +371,10 @@ class ShieldTest {
         device.click(point.x, point.y)
     }
 
-    private fun waitShown(view: View) = assertTrue("${view.javaClass.simpleName} is not shown", waitFor { onMain { view.isShown } })
+    private fun waitShown(view: View) {
+        val shown = waitFor { onMain { view.isShown } }
+        assertTrue("${view.javaClass.simpleName} is not shown. $holdNote Locked: ${LockService.instance?.locked}.", shown)
+    }
 
     private fun startSettings() {
         val output = device.executeShellCommand("am start -W -a android.settings.SETTINGS")
@@ -363,15 +405,20 @@ class ShieldTest {
 
     private fun swipeDownFromTop() = device.swipe(display.centerX(), display.top, display.centerX(), display.centerY(), SWIPE_STEPS)
 
-    /** Runs on the main thread. Null when no activity is in front. */
-    private fun fixtureInsets(): WindowInsets? =
+    /** Runs on the main thread. Null when no activity of the app under test is in front. */
+    private fun resumedActivity(): Activity? =
         ActivityLifecycleMonitorRegistry
             .getInstance()
             .getActivitiesInStage(Stage.RESUMED)
             .firstOrNull()
-            ?.window
-            ?.decorView
-            ?.rootWindowInsets
+
+    /** Runs on the main thread. Null when no activity is in front. */
+    private fun fixtureInsets(): WindowInsets? = resumedActivity()?.window?.decorView?.rootWindowInsets
+
+    private fun inFront(): String {
+        val activity = onMain { resumedActivity()?.javaClass?.simpleName }
+        return "In front: ${device.currentPackageName}, activity of this app: $activity."
+    }
 
     private fun barsHidden() =
         fixtureInsets()?.let { !it.isVisible(WindowInsets.Type.navigationBars()) && !it.isVisible(WindowInsets.Type.statusBars()) } == true
@@ -470,10 +517,9 @@ class ShieldTest {
         const val REVEAL_WAIT_MS = 4_000L
         const val MAX_NODES = 40
         const val KEYGUARD_MS = 2_000L
-
-        // UI Automator injects one step each 5 ms, so these presses last about 2.5 and 5 seconds.
-        const val HOLD_STEPS = 500
-        const val RESTING_STEPS = 1_000
+        const val HOLD_MARGIN_MS = 1_000L
+        const val RESTING_MS = 5_000L
+        const val POLL_MS = 100L
         val HOME_ID: Pattern = Pattern.compile(".*:id/home")
         val POWER_MENU_TEXT: Pattern = Pattern.compile("(?i)power off|restart")
     }
