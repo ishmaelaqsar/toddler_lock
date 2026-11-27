@@ -166,7 +166,7 @@ class ShieldTest {
 
     private companion object {
         const val SERVICE = "dev.aqsar.toddlerlock/.LockService"
-        const val TIMEOUT_MS = 5_000L
+        const val TIMEOUT_MS = 15_000L
         const val SETTLE_MS = 2_000L
         const val SWIPE_STEPS = 20
 

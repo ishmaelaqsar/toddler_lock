@@ -55,9 +55,11 @@ jobs:
           arch: x86_64
           profile: pixel_tablet
           disable-animations: true
+          # The action runs each line as its own `sh -c`, so the report after a failure is one line.
+          # The HTML report stays on the runner. The report ends with `exit 1`, so the job still fails.
           script: |
             adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton
-            ./gradlew connectedDebugAndroidTest
+            ./gradlew connectedDebugAndroidTest || { find app/build/outputs/androidTest-results -name '*.xml' -exec cat {} +; adb logcat -d -s TestRunner AndroidRuntime; adb shell cmd overlay list | grep navbar; adb shell settings get secure enabled_accessibility_services; adb shell dumpsys window | grep mCurrentFocus; exit 1; }
 
   build-release:
     needs: validate
