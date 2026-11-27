@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Toddler Lock</string>
-    <string name="service_description">Toddler Lock covers the screen, the system bars included, so that a child cannot leave the app or video. It reads only the name of the app in front. It does not read the content of the screen.</string>
+    <string name="service_description">Toddler Lock covers the screen, the system bars included, so that a child cannot leave the app or video. It reads only the names of the app and the window in front. It does not read the content of the screen.</string>
     <string name="tile_label">Lock</string>
     <string name="child_launcher_label">Apps</string>
 

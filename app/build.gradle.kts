@@ -13,8 +13,9 @@ android {
         applicationId = "dev.aqsar.toddlerlock"
         minSdk = 33
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // The release job passes both.
+        versionCode = providers.gradleProperty("versionCode").orNull?.toInt() ?: 1
+        versionName = providers.gradleProperty("versionName").orNull ?: "local"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

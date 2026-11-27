@@ -101,7 +101,8 @@ jobs:
             "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > "$dir/keystore.properties"
           echo "TODDLER_LOCK_SIGNING_DIR=$dir" >> "$GITHUB_ENV"
 
-      - run: ./gradlew assembleRelease
+      # The run number goes up with every run of this workflow, so each release can update the last one.
+      - run: ./gradlew assembleRelease -PversionName="${VERSION#v}" -PversionCode="$GITHUB_RUN_NUMBER"
 
       - run: mv app/build/outputs/apk/release/app-release.apk "ToddlerLock-$VERSION.apk"
 

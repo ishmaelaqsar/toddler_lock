@@ -1,9 +1,106 @@
 * Toddler Lock
 
 Toddler Lock is an Android app that keeps a toddler in the app or video that a parent picks.
-During a session, no touch reaches the navigation bar, the taskbar, or the status bar.
+During a lock, no touch reaches the navigation bar, the taskbar, or the status bar.
 
-The app is in development. This file covers the build only.
+The app uses an accessibility service. The service puts a window over the whole display, the system bars included.
+The app needs Android 13 or later and 3-button navigation.
+
+** Modes
+
+- *Shield:* every touch stops at the lock. Use it for a video that plays already. The Quick Settings tile starts this mode.
+- *One app:* the child uses the app. Only the bands over the system bars block touch.
+- *Several apps:* the child picks an app from a grid of the allowed apps. The bottom band has an *Apps* button that opens the grid again.
+
+In each mode, the lock also does these things:
+
+- It closes the notification shade when the shade opens.
+- It closes the power menu.
+- It returns the child to an allowed app when another app comes to the front. If that happens more than 3 times in 5 seconds, the lock blocks all touch.
+- It removes its window while the screen is off or the tablet lock screen shows, so you can unlock the tablet. After the unlock, the window comes back.
+- If Android restarts the service in the same boot, the lock comes back.
+
+** Setup on the tablet
+
+Do the steps in this order. Android shows the *Allow restricted settings* item only after the dialog of step 4.
+
+1. Download ~ToddlerLock-<version>.apk~ from the Releases page and open it. Let the browser or the file manager install apps when Android asks.
+2. Turn on 3-button navigation in the system settings. The name and the place of this setting differ between vendors.
+3. Open Toddler Lock. The *Setup* section shows the state of each step.
+4. Tap *Accessibility settings*, then tap Toddler Lock. Android shows a "Restricted setting" dialog, because the app does not come from an app store. Close the dialog.
+5. Go back to Toddler Lock and tap *App info*. Tap the three-dot menu, then *Allow restricted settings*.
+6. Tap *Accessibility settings* again and turn on Toddler Lock.
+7. Tap *Add the tile* to put the *Lock* tile in Quick Settings.
+8. If the service of another lock app is on, turn it off. Two lock windows conflict.
+
+A new release installs over the old one, and the service stays on.
+
+** Start a lock
+
+- *Tile:* start the video or the app. Swipe down from the top edge and tap *Lock*. The lock shields the app in front. If the service is off, the tile opens Toddler Lock.
+- *Main screen:* tick the apps that the child can use, then tap *Start the lock*. One app opens at once. Two or more apps open the grid.
+
+** End a lock
+
+1. Tap the screen once. In the one-app and several-apps modes, tap a band over a system bar. A lock icon shows in the bottom right corner for 3 seconds. In a right-to-left language, it shows in the bottom left corner.
+2. Press and hold the icon for the hold time. A ring fills while you hold. The tap that shows the icon does not count as a hold.
+3. Pass the unlock check, if one is set.
+4. The parent panel opens. Tap *End lock*.
+
+The parent panel also has these buttons:
+
+- *Allow touch* or *Block touch* changes the touch mode of the lock.
+- *More time* adds 10 minutes. It shows only when the lock has a time limit.
+
+The panel and the keypad close after 10 seconds with no tap. The lock stays on.
+
+** Unlock check and time limit
+
+Set these on the main screen before you start a lock. They apply to the tile too.
+
+- *Check after the hold:* none, which is the default, copy four random digits, or type the PIN. The app keeps only a salted hash of the PIN. If no PIN is set, the PIN check asks for four digits to copy. Three wrong entries close the keypad. Then start again with the hold.
+- *Hold time:* 2, 3, or 5 seconds. The default is 2 seconds.
+- *Time limit:* off, 10, 20, 30, 45, or 60 minutes. When the time is up, a calm screen covers the app, every touch stops at the lock, and the app sends a media pause key. *More time* on the parent panel removes the screen.
+
+** Known limits
+
+The lock uses no device owner, so these limits apply:
+
+- No test has run on a real tablet yet. The end-to-end tests run on an emulator. See [[*Tests][Tests]].
+- Gesture navigation is not supported, because no app can block the home gesture.
+- A restart of the tablet ends a lock.
+- A force stop keeps the saved lock. If you turn the service on again in the same boot, the lock comes back. End it with the hold and *End lock*.
+- A swipe shows the system bar for a few seconds. The bar does not respond.
+- A top-edge swipe over an app that is not full screen can show the shade for a moment before it closes.
+- A short press of the power key turns the screen off. No app can stop that.
+- The power menu rule depends on the SystemUI class name ~globalactions~. If a vendor build uses another name, the lock does not close the power menu.
+- In the one-app and several-apps modes, a full-screen app gets no touch in the bands at the top and bottom edges.
+- In the one-app and several-apps modes, a tap on a pop-up notification opens that app until the lock returns the child, in less than a second. Do Not Disturb prevents this.
+- In the one-app and several-apps modes, the lock covers the system Back button. The child uses the controls of the app.
+- A vendor battery manager that stops the service ends the lock.
+- The version code of a release is the number of the workflow run. A later run always installs as an update, even when its version name is lower. See [[*Release][Release]].
+- Advanced Protection mode must stay off. It blocks apps that do not come from an app store, and on Android 17 it also removes accessibility access from this kind of app. (From press reports, not checked.)
+- Google developer verification might refuse an APK from an unregistered developer on certified devices from 2027. (From press reports, not checked.)
+
+** Project layout
+
+#+BEGIN_SRC text
+app/src/main/kotlin/dev/aqsar/toddlerlock/
+  core/                     lock logic with no Android imports, tested on the JVM
+  LockService.kt            accessibility events, screen events, timer, save and restore
+  Overlays.kt               the lock window and its touch routing
+  HoldRing.kt  Keypad.kt  ParentPanel.kt
+                            the views on the lock window
+  Prefs.kt                  the parent's choices and the saved lock
+  MainActivity.kt           the main screen: app picker, settings, setup checklist
+  ChildLauncherActivity.kt  the grid of the allowed apps
+  LockTileService.kt        the Quick Settings tile
+app/src/test/               unit tests for core/
+app/src/debug/              fixture activities for the end-to-end tests
+app/src/androidTest/        UI Automator end-to-end tests
+tool/verify.sh              the CI checks in a container
+.github/workflows/main.yml  validate, end-to-end tests, release
+#+END_SRC
 
 ** Build
 
@@ -15,9 +112,6 @@ tool/verify.sh          # ktlint, Android lint, unit tests, debug and release AP
 tool/verify.sh format   # rewrite Kotlin files with ktlint
 tool/verify.sh shell    # interactive shell in the container
 #+END_SRC
-
-The CI release job signs with the project key, which only the repo secrets hold.
-Every other build has the debug key.
 
 *** Gradle distribution without access to ~github.com~
 
@@ -36,3 +130,29 @@ docker run --rm --platform linux/amd64 \
   ghcr.io/cirruslabs/android-sdk:36 \
   bash -c 'mkdir -p /g/wrapper && cp -a /seed/wrapper/dists /g/wrapper/'
 #+END_SRC
+
+A new volume or a Gradle upgrade needs the same two commands.
+
+** Tests
+
+- *Unit tests* run on the JVM, in ~tool/verify.sh~ and in the CI ~validate~ job. They cover the logic in ~core/~.
+- *End-to-end tests* run in the CI ~e2e~ job on each run of the workflow. The emulator runs API 34 (Android 14), the ~google_apis~ x86_64 image, and the ~pixel_tablet~ profile, with 3-button navigation and no animations. UI Automator taps screen coordinates, so each tap goes through the window order as a finger does. Each lock test has a control test that proves the escape works with no lock.
+
+The tests prove nothing about other Android versions, vendor builds, or a real tablet.
+
+** Release
+
+Run the workflow by hand with a version, for example ~v1.0.0~:
+
+#+BEGIN_SRC bash
+gh workflow run main.yml -f version=v1.0.0
+#+END_SRC
+
+- The release job puts ~ToddlerLock-<version>.apk~ on the Releases page.
+- A version with a suffix, for example ~v1.0.0-dev1~, makes a pre-release.
+- The version name of the APK is the version without the leading ~v~. The version code is the run number of the workflow. A local build has the version name ~local~ and the version code 1.
+
+The release job signs with the project key. The key is only in four repository secrets: ~SIGNING_KEYSTORE_B64~, ~SIGNING_STORE_PASSWORD~, ~SIGNING_KEY_ALIAS~, and ~SIGNING_KEY_PASSWORD~.
+GitHub does not show a secret again, so no one can read the key back from GitHub.
+If the secrets are lost, the next release needs a new key, and the tablet needs one uninstall and the setup again.
+Every other build has the debug key, so it cannot install over a release.
