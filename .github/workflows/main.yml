@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Release version, for example v1.0.0
+        description: Release version, for example v1.0.0. A suffix such as -dev1 makes a pre-release.
         required: true
 
 permissions:
@@ -105,9 +105,11 @@ jobs:
 
       - run: mv app/build/outputs/apk/release/app-release.apk "ToddlerLock-$VERSION.apk"
 
+      # The input name `prerelease` is from memory and is not checked.
       - uses: ncipollo/release-action@v1
         with:
           tag: ${{ inputs.version }}
           name: Release ${{ inputs.version }}
           artifacts: ToddlerLock-${{ inputs.version }}.apk
           allowUpdates: true
+          prerelease: ${{ contains(inputs.version, '-') }}
