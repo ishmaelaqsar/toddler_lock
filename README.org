@@ -11,7 +11,7 @@ The host needs Docker. It needs no Android SDK, no Gradle, and no JDK.
 ~tool/verify.sh~ runs the CI checks in a container.
 
 #+BEGIN_SRC bash
-tool/verify.sh          # ktlint, Android lint, unit tests, debug APKs
+tool/verify.sh          # ktlint, Android lint, unit tests, debug and release APKs
 tool/verify.sh format   # rewrite Kotlin files with ktlint
 tool/verify.sh shell    # interactive shell in the container
 #+END_SRC

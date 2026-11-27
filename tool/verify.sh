@@ -2,7 +2,7 @@
 # Run the CI checks in a container, so the host needs no Android SDK.
 #
 # Usage:
-#   tool/verify.sh              # ktlint, Android lint, unit tests, debug APKs
+#   tool/verify.sh              # ktlint, Android lint, unit tests, debug and release APKs
 #   tool/verify.sh format       # rewrite Kotlin files with ktlint
 #   tool/verify.sh shell        # interactive shell in the container
 set -euo pipefail
@@ -21,7 +21,7 @@ args=(
 case "${1:-check}" in
   check)
     docker run -t "${args[@]}" "$IMAGE" ./gradlew \
-      ktlintCheck lint testDebugUnitTest assembleDebug assembleDebugAndroidTest
+      ktlintCheck lint testDebugUnitTest assembleDebug assembleDebugAndroidTest assembleRelease
     echo "APK: $REPO/app/build/outputs/apk/debug/app-debug.apk"
     ;;
   format)
