@@ -2,6 +2,7 @@ package dev.aqsar.toddlerlock.core
 
 import dev.aqsar.toddlerlock.core.Guard.Action.BLOCK
 import dev.aqsar.toddlerlock.core.Guard.Action.BOUNCE
+import dev.aqsar.toddlerlock.core.Guard.Action.CLOSE_POWER_MENU
 import dev.aqsar.toddlerlock.core.Guard.Action.DISMISS_SHADE
 import dev.aqsar.toddlerlock.core.Guard.Action.NONE
 import org.junit.Assert.assertEquals
@@ -16,7 +17,9 @@ class GuardTest {
         pkg: String?,
         nowMs: Long = 0,
         session: Session = video,
-    ) = guard.decide(session, pkg, ownPackage = OWN, keyboard = KEYBOARD, nowMs = nowMs)
+        className: String? = null,
+        away: Boolean = false,
+    ) = guard.decide(session, pkg, className, ownPackage = OWN, keyboard = KEYBOARD, away = away, nowMs = nowMs)
 
     @Test
     fun shadeIsDismissed() {
@@ -60,7 +63,29 @@ class GuardTest {
         assertEquals(BOUNCE, decide("app.browser", nowMs = 5000))
     }
 
+    @Test
+    fun powerMenuIsClosed() {
+        assertEquals(CLOSE_POWER_MENU, decide(SYSTEM_UI, className = POWER_MENU))
+        assertEquals(CLOSE_POWER_MENU, decide(SYSTEM_UI, className = POWER_MENU.uppercase(), session = nothing))
+    }
+
+    @Test
+    fun otherSystemUiWindowOnlyDismissesTheShade() {
+        assertEquals(DISMISS_SHADE, decide(SYSTEM_UI, className = "android.widget.FrameLayout"))
+    }
+
+    @Test
+    fun powerMenuNameFromAnAppIsNoPowerMenu() {
+        assertEquals(listOf(NONE, BOUNCE), listOf("app.video", "app.browser").map { decide(it, className = POWER_MENU) })
+    }
+
+    @Test
+    fun guardRestsWhileAway() {
+        for (pkg in listOf(SYSTEM_UI, "app.browser", null)) assertEquals(NONE, decide(pkg, className = POWER_MENU, away = true))
+    }
+
     private companion object {
+        const val POWER_MENU = "com.android.systemui.globalactions.GlobalActionsDialogLite\$ActionsDialogLite"
         const val OWN = "dev.aqsar.toddlerlock"
         const val KEYBOARD = "app.keyboard"
     }

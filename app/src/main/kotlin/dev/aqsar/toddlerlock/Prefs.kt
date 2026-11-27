@@ -33,11 +33,17 @@ class Prefs(
         get() = prefs.getString(PIN, null)?.let(Pin::decode)
         set(value) = prefs.edit().putString(PIN, value?.encode()).apply()
 
+    /** The running session, so that a restart of the service can restore it. */
+    var session: String?
+        get() = prefs.getString(SESSION, null)
+        set(value) = prefs.edit().putString(SESSION, value).apply()
+
     private companion object {
         const val ALLOWED = "allowed"
         const val LIMIT = "limit_minutes"
         const val CHECK = "unlock_check"
         const val HOLD = "hold_seconds"
         const val PIN = "pin"
+        const val SESSION = "session"
     }
 }

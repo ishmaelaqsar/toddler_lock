@@ -2,19 +2,28 @@ package dev.aqsar.toddlerlock
 
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import dev.aqsar.toddlerlock.core.Guard
 import dev.aqsar.toddlerlock.core.SYSTEM_UI
+import dev.aqsar.toddlerlock.core.ScreenEvent
 import dev.aqsar.toddlerlock.core.Session
 import dev.aqsar.toddlerlock.core.Touch
 import dev.aqsar.toddlerlock.core.askAfterHold
+import dev.aqsar.toddlerlock.core.awayAfter
+import dev.aqsar.toddlerlock.core.encode
+import dev.aqsar.toddlerlock.core.restore
 import kotlin.random.Random
 
 class LockService : AccessibilityService() {
@@ -34,13 +43,45 @@ class LockService : AccessibilityService() {
     /** The package of the last app in front, in memory only, so the tile knows what to shield. */
     private var front: String? = null
 
+    /** The screen is off or the lock screen is up. The session stays, with no overlay. */
+    private var away = false
+
+    // Handler time stops in deep sleep, so each screen event also schedules the time limit again.
+    private val screen =
+        object : BroadcastReceiver() {
+            override fun onReceive(
+                context: Context,
+                intent: Intent,
+            ) {
+                val event =
+                    when (intent.action) {
+                        Intent.ACTION_SCREEN_OFF -> ScreenEvent.OFF
+                        Intent.ACTION_SCREEN_ON -> ScreenEvent.ON
+                        else -> ScreenEvent.USER_PRESENT
+                    }
+                away = awayAfter(event, keyguardLocked())
+                session?.let(::setSession)
+            }
+        }
+
     val locked get() = session != null
 
     override fun onServiceConnected() {
         instance = this
+        val filter =
+            IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+        registerReceiver(screen, filter, RECEIVER_NOT_EXPORTED)
+        val interactive = getSystemService(PowerManager::class.java).isInteractive
+        away = awayAfter(if (interactive) ScreenEvent.ON else ScreenEvent.OFF, keyguardLocked())
+        restore(prefs.session, bootCount())?.let(::startLock)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        unregisterReceiver(screen)
         stopLock()
         instance = null
         return super.onUnbind(intent)
@@ -52,9 +93,10 @@ class LockService : AccessibilityService() {
         // The shade and the keyboard sit over an app, so they do not change the app in front.
         if (pkg != null && pkg != SYSTEM_UI && pkg != keyboard) front = pkg
         val session = session ?: return
-        when (guard.decide(session, pkg, packageName, keyboard, SystemClock.uptimeMillis())) {
+        when (guard.decide(session, pkg, event.className?.toString(), packageName, keyboard, away, SystemClock.uptimeMillis())) {
             Guard.Action.NONE -> Unit
             Guard.Action.DISMISS_SHADE -> dismissShade()
+            Guard.Action.CLOSE_POWER_MENU -> closePowerMenu()
             Guard.Action.BOUNCE -> bounce(pkg!!)
             Guard.Action.BLOCK -> setSession(session.blocked())
         }
@@ -72,9 +114,8 @@ class LockService : AccessibilityService() {
     }
 
     internal fun startLock(session: Session) {
-        dismissShade()
+        if (!away) dismissShade()
         guard = Guard()
-        if (overlays == null) overlays = Overlays(this, prefs.holdSeconds * 1_000L).apply { show() }
         setSession(session)
     }
 
@@ -102,10 +143,18 @@ class LockService : AccessibilityService() {
         overlays?.remove()
         overlays = null
         session = null
+        prefs.session = null
     }
 
     private fun setSession(session: Session) {
         this.session = session
+        prefs.session = session.encode(bootCount())
+        if (away) {
+            overlays?.remove()
+            overlays = null
+        } else if (overlays == null) {
+            overlays = Overlays(this, prefs.holdSeconds * 1_000L).apply { show() }
+        }
         overlays?.shield?.show(session)
         handler.removeCallbacks(expire)
         val remainingMs = session.remainingMs(SystemClock.elapsedRealtime())
@@ -139,6 +188,15 @@ class LockService : AccessibilityService() {
     }
 
     private fun dismissShade() = performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+
+    private fun closePowerMenu() {
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        dismissShade()
+    }
+
+    private fun keyguardLocked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    private fun bootCount() = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, 0)
 
     companion object {
         private const val MORE_TIME_MS = 10 * 60_000L

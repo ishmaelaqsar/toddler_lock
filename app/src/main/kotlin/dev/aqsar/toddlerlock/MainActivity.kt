@@ -33,17 +33,7 @@ class MainActivity : Activity() {
         setContentView(R.layout.activity_main)
         findViewById<View>(R.id.start).setOnClickListener { start() }
         showApps()
-        choices(R.id.limit, LIMIT_MINUTES, prefs.limitMinutes, {
-            if (it ==
-                0
-            ) {
-                getString(R.string.limit_off)
-            } else {
-                getString(R.string.minutes, it)
-            }
-        }) {
-            prefs.limitMinutes = it
-        }
+        choices(R.id.limit, LIMIT_MINUTES, prefs.limitMinutes, ::limitLabel) { prefs.limitMinutes = it }
         choices(R.id.check, UnlockCheck.entries, prefs.check, { getString(checkLabel(it)) }) { prefs.check = it }
         choices(R.id.hold, HOLD_SECONDS, prefs.holdSeconds, { getString(R.string.seconds, it) }) { prefs.holdSeconds = it }
         findViewById<View>(R.id.save_pin).setOnClickListener { savePin() }
@@ -125,6 +115,8 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun limitLabel(minutes: Int) = if (minutes == 0) getString(R.string.limit_off) else getString(R.string.minutes, minutes)
+
     private fun checkLabel(check: UnlockCheck) =
         when (check) {
             UnlockCheck.HOLD_ONLY -> R.string.check_hold
@@ -144,16 +136,10 @@ class MainActivity : Activity() {
         showPinStatus()
     }
 
-    private fun showPinStatus() =
-        findViewById<TextView>(R.id.pin_status).setText(
-            if (prefs.pin !=
-                null
-            ) {
-                R.string.pin_set
-            } else {
-                R.string.pin_none
-            },
-        )
+    private fun showPinStatus() {
+        val status = if (prefs.pin != null) R.string.pin_set else R.string.pin_none
+        findViewById<TextView>(R.id.pin_status).setText(status)
+    }
 
     private fun refreshStart() {
         findViewById<View>(R.id.start).isEnabled = picked().isNotEmpty() && LockService.instance != null

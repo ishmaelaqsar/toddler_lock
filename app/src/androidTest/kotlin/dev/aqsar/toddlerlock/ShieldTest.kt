@@ -1,6 +1,8 @@
 package dev.aqsar.toddlerlock
 
+import android.accessibilityservice.AccessibilityService
 import android.app.Activity
+import android.app.KeyguardManager
 import android.app.UiAutomation
 import android.content.Intent
 import android.graphics.Point
@@ -9,6 +11,7 @@ import android.os.SystemClock
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -19,6 +22,7 @@ import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import dev.aqsar.toddlerlock.core.Pin
+import dev.aqsar.toddlerlock.core.SYSTEM_UI
 import dev.aqsar.toddlerlock.core.Session
 import dev.aqsar.toddlerlock.core.Touch
 import dev.aqsar.toddlerlock.core.UnlockCheck
@@ -29,6 +33,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicReference
 import java.util.regex.Pattern
 
@@ -55,6 +60,8 @@ class ShieldTest {
         // Without this flag, the test harness turns LockService off.
         Configurator.getInstance().setUiAutomationFlags(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
         device = UiDevice.getInstance(instrumentation)
+        // A session that an earlier run saved comes back when the service connects.
+        prefs.session = null
         // The start of the instrumentation force-stops the app, and a force stop turns the service off.
         device.executeShellCommand("settings put secure enabled_accessibility_services $SERVICE")
         device.executeShellCommand("settings put secure accessibility_enabled 1")
@@ -68,6 +75,8 @@ class ShieldTest {
 
     @After
     fun tearDown() {
+        device.wakeUp()
+        device.executeShellCommand("wm dismiss-keyguard")
         onMain { LockService.instance?.stopLock() }
         device.executeShellCommand("cmd statusbar collapse")
         device.pressHome()
@@ -238,6 +247,48 @@ class ShieldTest {
         waitShown(shield.panel)
     }
 
+    @Test
+    fun lockScreenTakesTheShieldAwayUntilTheUnlock() {
+        start(PlainFixtureActivity::class.java)
+        lock()
+        val service = LockService.instance!!
+        device.sleep()
+        assertTrue("The overlay stays with the screen off", waitFor { onMain { service.overlays } == null })
+        device.wakeUp()
+        // With no lock screen, the overlay comes back at once.
+        if (waitFor(KEYGUARD_MS) { keyguardLocked() }) {
+            SystemClock.sleep(SETTLE_MS)
+            assertTrue("The overlay is over the lock screen", onMain { service.overlays } == null)
+            device.executeShellCommand("wm dismiss-keyguard")
+        }
+        assertTrue("No overlay after the unlock", waitFor { onMain { service.overlays?.shield?.isLaidOut == true } })
+        assertTrue(service.locked)
+        assertTrue("The fixture is not in front", waitFor { FixtureActivity.resumed })
+        device.waitForIdle()
+        FixtureActivity.touches.set(0)
+        device.click(middle.x, middle.y)
+        SystemClock.sleep(SETTLE_MS)
+        assertEquals(0, FixtureActivity.touches.get())
+    }
+
+    @Test
+    fun controlPowerMenuOpens() {
+        start(PlainFixtureActivity::class.java)
+        openPowerMenu()
+        assertTrue("The power menu is not shown. ${screen()}", waitFor { powerMenuOpen() })
+        device.pressBack()
+    }
+
+    @Test
+    fun lockClosesThePowerMenu() {
+        start(PlainFixtureActivity::class.java)
+        lock(Touch.ALLOWED)
+        openPowerMenu()
+        SystemClock.sleep(SETTLE_MS)
+        assertFalse("The power menu is open", powerMenuOpen())
+        assertTrue(LockService.instance?.locked == true)
+    }
+
     private fun start(fixture: Class<out Activity>) {
         val context = instrumentation.targetContext
         context.startActivity(Intent(context, fixture).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
@@ -358,6 +409,30 @@ class ShieldTest {
 
     private fun uiAutomation() = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
 
+    private fun keyguardLocked() = instrumentation.targetContext.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    /** Opens the power menu as a long press of the power key does, and checks the class name that the guard reads. */
+    private fun openPowerMenu() {
+        val automation = uiAutomation()
+        val seen = mutableListOf<String>()
+        try {
+            automation.executeAndWaitForEvent(
+                { automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_POWER_DIALOG) },
+                { event ->
+                    val window = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                    val systemUi = window && event.packageName?.toString() == SYSTEM_UI
+                    if (systemUi) seen += event.className.toString()
+                    systemUi && event.className.toString().contains("globalactions", ignoreCase = true)
+                },
+                TIMEOUT_MS,
+            )
+        } catch (e: TimeoutException) {
+            throw AssertionError("No power menu event. SystemUI window classes: $seen", e)
+        }
+    }
+
+    private fun powerMenuOpen() = device.hasObject(By.pkg(SYSTEM_UI).text(POWER_MENU_TEXT))
+
     private fun shadeOpen() =
         device.executeShellCommand("dumpsys window").lineSequence().any { "mCurrentFocus" in it && "NotificationShade" in it }
 
@@ -394,10 +469,12 @@ class ShieldTest {
         const val REVEAL_TRIES = 3
         const val REVEAL_WAIT_MS = 4_000L
         const val MAX_NODES = 40
+        const val KEYGUARD_MS = 2_000L
 
         // UI Automator injects one step each 5 ms, so these presses last about 2.5 and 5 seconds.
         const val HOLD_STEPS = 500
         const val RESTING_STEPS = 1_000
         val HOME_ID: Pattern = Pattern.compile(".*:id/home")
+        val POWER_MENU_TEXT: Pattern = Pattern.compile("(?i)power off|restart")
     }
 }

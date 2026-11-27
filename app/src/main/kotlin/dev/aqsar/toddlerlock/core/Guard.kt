@@ -5,11 +5,31 @@ const val SYSTEM_UI = "com.android.systemui"
 
 /** The decision for a window that comes to the front during a session. */
 class Guard {
-    enum class Action { NONE, DISMISS_SHADE, BOUNCE, BLOCK }
+    enum class Action { NONE, DISMISS_SHADE, CLOSE_POWER_MENU, BOUNCE, BLOCK }
 
     private val bounces = ArrayDeque<Long>()
 
+    /** While [away], the lock screen is the parent's, so the guard does nothing. */
     fun decide(
+        session: Session,
+        pkg: String?,
+        className: String?,
+        ownPackage: String,
+        keyboard: String?,
+        away: Boolean,
+        nowMs: Long,
+    ): Action =
+        when {
+            away -> Action.NONE
+
+            // The power menu is a SystemUI dialog that Back closes. It can open from quick settings,
+            // so the shade can be open under it.
+            pkg == SYSTEM_UI && className?.contains("globalactions", ignoreCase = true) == true -> Action.CLOSE_POWER_MENU
+
+            else -> byPackage(session, pkg, ownPackage, keyboard, nowMs)
+        }
+
+    private fun byPackage(
         session: Session,
         pkg: String?,
         ownPackage: String,
