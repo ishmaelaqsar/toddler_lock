@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView
+            style="@style/Row.Title"
+            android:text="@string/nav_title" />
+
+        <TextView
+            android:id="@+id/nav_status"
+            style="@style/Row" />
+
+        <TextView
+            style="@style/Row.Title"
+            android:text="@string/service_title" />
+
+        <TextView
+            android:id="@+id/service_status"
+            style="@style/Row" />
+
+        <TextView
+            style="@style/Row"
+            android:text="@string/service_steps" />
+
+        <Button
+            android:id="@+id/accessibility_settings"
+            style="@style/Row.Button"
+            android:text="@string/open_accessibility" />
+
+        <Button
+            android:id="@+id/app_info"
+            style="@style/Row.Button"
+            android:text="@string/open_app_info" />
+
+        <TextView
+            style="@style/Row.Title"
+            android:text="@string/tile_title" />
+
+        <TextView
+            android:id="@+id/tile_status"
+            style="@style/Row"
+            android:text="@string/tile_hint" />
+
+        <Button
+            android:id="@+id/add_tile"
+            style="@style/Row.Button"
+            android:text="@string/add_tile" />
+
+        <TextView
+            style="@style/Row.Title"
+            android:text="@string/others_title" />
+
+        <TextView
+            android:id="@+id/others_status"
+            style="@style/Row" />
+
+        <Button
+            android:id="@+id/accessibility_settings_others"
+            style="@style/Row.Button"
+            android:text="@string/open_accessibility" />
+
+        <TextView
+            style="@style/Row.Title"
+            android:text="@string/unlock_title" />
+
+        <TextView
+            style="@style/Row"
+            android:text="@string/unlock_steps" />
+    </LinearLayout>
+</ScrollView>

@@ -1,4 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Toddler Lock</string>
+    <string name="service_description">Toddler Lock covers the screen, the system bars included, so that a child cannot leave the app or video. It reads only the name of the app in front. It does not read the content of the screen.</string>
+    <string name="tile_label">Lock</string>
+
+    <string name="hold_to_unlock">Hold to unlock</string>
+
+    <string name="nav_title">1. Navigation mode</string>
+    <string name="nav_ok">3-button navigation is on.</string>
+    <string name="nav_warning">3-button navigation is off. Toddler Lock cannot block the gesture to go home. Turn on 3-button navigation in the system settings.</string>
+
+    <string name="service_title">2. Accessibility service</string>
+    <string name="service_on">The Toddler Lock service is on.</string>
+    <string name="service_off">The Toddler Lock service is off.</string>
+    <string name="service_steps">To turn it on:\n1. Open Accessibility settings and tap Toddler Lock. Android shows a \"Restricted setting\" dialog, because this app does not come from an app store.\n2. Open App info. Tap the three-dot menu, then Allow restricted settings. This item shows only after the dialog of step 1.\n3. Open Accessibility settings again and turn on Toddler Lock.</string>
+    <string name="open_accessibility">Accessibility settings</string>
+    <string name="open_app_info">App info</string>
+
+    <string name="tile_title">3. Lock tile</string>
+    <string name="tile_hint">Add the Lock tile to Quick Settings. To lock, swipe down and tap Lock.</string>
+    <string name="tile_added">The Lock tile is in Quick Settings.</string>
+    <string name="tile_not_added">The Lock tile is not in Quick Settings.</string>
+    <string name="add_tile">Add the tile</string>
+
+    <string name="others_title">4. Other accessibility services</string>
+    <string name="others_none">No other accessibility service is on.</string>
+    <string name="others_on">These accessibility services are on: %1$s. Turn off the service of the old lock app, because two lock overlays conflict.</string>
+
+    <string name="unlock_title">5. How to end a lock</string>
+    <string name="unlock_steps">Tap the screen once. A lock icon shows in a bottom corner for 3 seconds. Press and hold the icon for 2 seconds. A restart of the tablet also ends the lock.</string>
 </resources>
