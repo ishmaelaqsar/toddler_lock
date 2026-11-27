@@ -25,6 +25,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
+import dev.aqsar.toddlerlock.core.Box
 import dev.aqsar.toddlerlock.core.Pin
 import dev.aqsar.toddlerlock.core.SYSTEM_UI
 import dev.aqsar.toddlerlock.core.Session
@@ -52,6 +53,8 @@ class ShieldTest {
     private val prefs by lazy { Prefs(instrumentation.targetContext) }
     private var holdNote = "No hold ran."
     private val middle by lazy { Point(display.centerX(), display.centerY()) }
+    private val topEdge by lazy { Point(display.centerX(), display.top) }
+    private val bottomEdge by lazy { Point(display.centerX(), display.bottom - 1) }
 
     // UiDevice.displayHeight might leave out the taskbar, so the gestures use the full display.
     private val display by lazy {
@@ -93,7 +96,7 @@ class ShieldTest {
     fun controlHomeLeavesTheImmersiveFixture() {
         start(ImmersiveFixtureActivity::class.java)
         val home = revealHome()
-        device.click(home.x, home.y)
+        tapAt(home, lockTakes = false)
         assertSoon("Fixture in front after the tap on Home", false, detail = ::inFront) { FixtureActivity.resumed }
     }
 
@@ -102,8 +105,8 @@ class ShieldTest {
         start(ImmersiveFixtureActivity::class.java)
         val home = revealHome()
         lock()
-        swipeUpFromBottom()
-        device.click(home.x, home.y)
+        swipeUpFromBottom(lockTakes = true)
+        tapAt(home, lockTakes = true)
         SystemClock.sleep(SETTLE_MS)
         assertEquals("Fixture in front after the tap on Home. ${inFront()}", true, FixtureActivity.resumed)
         assertEquals("Fixture touches", 0, FixtureActivity.touches.get())
@@ -112,7 +115,7 @@ class ShieldTest {
     @Test
     fun controlTopSwipeOpensTheShade() {
         start(PlainFixtureActivity::class.java)
-        swipeDownFromTop()
+        swipeDownFromTop(lockTakes = false)
         assertSoon("Shade open after the top swipe", true, detail = ::focus) { shadeOpen() }
     }
 
@@ -120,7 +123,7 @@ class ShieldTest {
     fun lockClosesTheShade() {
         start(PlainFixtureActivity::class.java)
         lock()
-        swipeDownFromTop()
+        swipeDownFromTop(lockTakes = true)
         SystemClock.sleep(1_000)
         assertEquals("Shade open under the lock. ${focus()}", false, shadeOpen())
     }
@@ -135,7 +138,7 @@ class ShieldTest {
         assertSoon("Locked after End lock", false) { LockService.instance?.locked }
         assertEquals("Fixture touches before the tap", 0, FixtureActivity.touches.get())
         waitLockGone()
-        device.click(middle.x, middle.y)
+        tapAt(middle, lockTakes = false)
         assertSoon("Fixture touches after one tap", 1) { FixtureActivity.touches.get() }
     }
 
@@ -154,7 +157,7 @@ class ShieldTest {
     fun controlHomeLeavesThePlainFixture() {
         start(PlainFixtureActivity::class.java)
         val home = homeButton()
-        device.click(home.x, home.y)
+        tapAt(home, lockTakes = false)
         assertSoon("Fixture in front after the tap on Home", false, detail = ::inFront) { FixtureActivity.resumed }
     }
 
@@ -163,13 +166,12 @@ class ShieldTest {
         start(PlainFixtureActivity::class.java)
         val home = homeButton()
         lock(Touch.ALLOWED)
-        waitLockTakesMiddle(false)
-        device.click(middle.x, middle.y)
+        tapAt(middle, lockTakes = false)
         assertSoon("Fixture touches after a content tap", 1) { FixtureActivity.touches.get() }
-        device.click(home.x, home.y)
+        tapAt(home, lockTakes = true)
         SystemClock.sleep(SETTLE_MS)
         assertEquals("Fixture in front after the tap on Home. ${inFront()}", true, FixtureActivity.resumed)
-        swipeDownFromTop()
+        swipeDownFromTop(lockTakes = true)
         SystemClock.sleep(1_000)
         assertEquals("Shade open under the lock. ${focus()}", false, shadeOpen())
     }
@@ -196,8 +198,7 @@ class ShieldTest {
     fun holdThenEndLockInAnAllowedSession() {
         start(PlainFixtureActivity::class.java)
         val shield = lock(Touch.ALLOWED)
-        val strip = onMain { shield.strips.bottom }!!
-        hold(shield, revealAt = Point((strip.left + strip.right) / 2, (strip.top + strip.bottom) / 2))
+        hold(shield, revealAt = centre(onMain { shield.strips.bottom }!!))
         waitShown(shield.panel)
         tap(shield.panel.endLock)
         assertSoon("Locked after End lock", false) { LockService.instance?.locked }
@@ -209,8 +210,7 @@ class ShieldTest {
         start(PlainFixtureActivity::class.java)
         val shield = lock(Touch.ALLOWED, limitMs = SHORT_LIMIT_MS)
         waitShown(shield.done)
-        waitLockTakesMiddle(true)
-        device.click(middle.x, middle.y)
+        tapAt(middle, lockTakes = true)
         SystemClock.sleep(SETTLE_MS)
         assertEquals("Fixture touches on the time-up screen", 0, FixtureActivity.touches.get())
     }
@@ -223,8 +223,7 @@ class ShieldTest {
         waitShown(shield.panel)
         tap(shield.panel.touch)
         assertSoon("Touch mode after Allow touch", Touch.ALLOWED) { LockService.instance?.session?.touch }
-        waitLockTakesMiddle(false)
-        device.click(middle.x, middle.y)
+        tapAt(middle, lockTakes = false)
         assertSoon("Fixture touches after a content tap", 1) { FixtureActivity.touches.get() }
         assertEquals("Locked after the content tap", true, LockService.instance?.locked)
     }
@@ -275,10 +274,9 @@ class ShieldTest {
         assertSoon("Shield laid out after the unlock", true) { onMain { service.overlays?.shield?.isLaidOut == true } }
         assertEquals("Locked after the unlock", true, service.locked)
         assertSoon("Fixture in front after the unlock", true, detail = ::inFront) { FixtureActivity.resumed }
-        waitLockTakesMiddle(true)
         device.waitForIdle()
         FixtureActivity.touches.set(0)
-        device.click(middle.x, middle.y)
+        tapAt(middle, lockTakes = true)
         SystemClock.sleep(SETTLE_MS)
         assertEquals("Fixture touches after the unlock", 0, FixtureActivity.touches.get())
     }
@@ -325,7 +323,8 @@ class ShieldTest {
                     .shield
             }
         assertSoon("Shield laid out", true) { onMain { shield.isLaidOut } }
-        if (touch == Touch.BLOCKED) waitLockTakesMiddle(true)
+        // A gesture at once after the start must reach the lock window, not the window under it.
+        waitLockTakes(if (touch == Touch.BLOCKED) middle else centre(onMain { shield.strips.bottom }!!), lockTakes = true)
         device.waitForIdle()
         FixtureActivity.touches.set(0)
         return shield
@@ -337,21 +336,28 @@ class ShieldTest {
         revealAt: Point,
     ) {
         val icon = onMain { centre(shield.holdRing) }
+        waitLockTakes(revealAt, lockTakes = true)
+        val atReveal = "At the reveal tap: ${inFront()} ${windowList()}"
         device.click(revealAt.x, revealAt.y)
         var opened: String? = null
         press(icon, prefs.holdSeconds * 1_000L + HOLD_MARGIN_MS) { elapsedMs ->
             val dialog = onMain { listOf(shield.panel, shield.keypad).firstOrNull { it.isShown } }
             if (opened == null && dialog != null) opened = "${dialog.javaClass.simpleName} opened $elapsedMs ms into the press."
         }
-        holdNote = opened ?: "No dialog opened during the press, so the hold did not complete."
+        val missed = "No dialog opened during the press, so the hold did not complete."
+        holdNote = opened ?: "$missed $atReveal After the press: ${inFront()}"
     }
 
-    /** A finger on [point] for [ms] on the clock. A UI Automator swipe counts steps, and the time of a step differs between machines. */
+    /**
+     * A finger on the lock window at [point] for [ms] on the clock. A UI Automator swipe counts
+     * steps, and a step time differs between machines.
+     */
     private fun press(
         point: Point,
         ms: Long,
         during: (elapsedMs: Long) -> Unit = {},
     ) {
+        waitLockTakes(point, lockTakes = true)
         val down = SystemClock.uptimeMillis()
         inject(down, down, MotionEvent.ACTION_DOWN, point)
         while (SystemClock.uptimeMillis() - down < ms) {
@@ -374,8 +380,14 @@ class ShieldTest {
         assertTrue("The injection of ${MotionEvent.actionToString(action)} failed", injected)
     }
 
-    private fun tap(view: View) {
-        val point = onMain { centre(view) }
+    private fun tap(view: View) = tapAt(onMain { centre(view) }, lockTakes = true)
+
+    /** A tap that the lock window takes, or lets pass to the window under it, as [lockTakes] says. */
+    private fun tapAt(
+        point: Point,
+        lockTakes: Boolean,
+    ) {
+        waitLockTakes(point, lockTakes)
         device.click(point.x, point.y)
     }
 
@@ -397,7 +409,7 @@ class ShieldTest {
     private fun revealHome(): Point {
         assertSoon("Fixture bars hidden", true, detail = ::screen) { onMain { barsHidden() } }
         repeat(REVEAL_TRIES) {
-            swipeUpFromBottom()
+            swipeUpFromBottom(lockTakes = false)
             findHome(REVEAL_WAIT_MS)?.let { return it.visibleCenter }
         }
         throw AssertionError("No Home button after $REVEAL_TRIES swipes. ${screen()}")
@@ -409,9 +421,15 @@ class ShieldTest {
         return home
     }
 
-    private fun swipeUpFromBottom() = device.swipe(display.centerX(), display.bottom - 1, display.centerX(), display.centerY(), SWIPE_STEPS)
+    private fun swipeUpFromBottom(lockTakes: Boolean) {
+        waitLockTakes(bottomEdge, lockTakes)
+        device.swipe(bottomEdge.x, bottomEdge.y, middle.x, middle.y, SWIPE_STEPS)
+    }
 
-    private fun swipeDownFromTop() = device.swipe(display.centerX(), display.top, display.centerX(), display.centerY(), SWIPE_STEPS)
+    private fun swipeDownFromTop(lockTakes: Boolean) {
+        waitLockTakes(topEdge, lockTakes)
+        device.swipe(topEdge.x, topEdge.y, middle.x, middle.y, SWIPE_STEPS)
+    }
 
     /** Runs on the main thread. Null when no activity of the app under test is in front. */
     private fun resumedActivity(): Activity? =
@@ -498,9 +516,13 @@ class ShieldTest {
             .firstOrNull { it.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
             ?.let { window -> Region().also(window::getRegionInScreen) }
 
-    /** Waits until the lock window is in the window list, and it takes a tap in the middle as [takes] says. */
-    private fun waitLockTakesMiddle(takes: Boolean) =
-        assertSoon("Lock window takes a tap in the middle", takes, detail = ::windowList) { lockRegion()?.contains(middle.x, middle.y) }
+    /** Waits until the lock window takes a tap at [point], or lets it pass, as [lockTakes] says. With no lock window, a tap passes. */
+    private fun waitLockTakes(
+        point: Point,
+        lockTakes: Boolean,
+    ) = assertSoon("Lock window takes a tap at ${point.x},${point.y}", lockTakes, detail = ::windowList) {
+        lockRegion()?.contains(point.x, point.y) ?: false
+    }
 
     private fun waitLockGone() = assertSoon("Lock window in the window list", false, detail = ::windowList) { lockRegion() != null }
 
@@ -516,6 +538,8 @@ class ShieldTest {
 
     private fun shadeOpen() =
         device.executeShellCommand("dumpsys window").lineSequence().any { "mCurrentFocus" in it && "NotificationShade" in it }
+
+    private fun centre(box: Box) = Point((box.left + box.right) / 2, (box.top + box.bottom) / 2)
 
     private fun centre(view: View): Point {
         val location = IntArray(2).also(view::getLocationOnScreen)
