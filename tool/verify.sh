@@ -9,7 +9,6 @@ set -euo pipefail
 
 IMAGE=ghcr.io/cirruslabs/android-sdk:36
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SIGNING="$REPO/../.signing/toddler_lock"
 
 # amd64, because the SDK ships aapt2 for x86_64 only and it fails in the arm64 image.
 # A named volume keeps the Gradle cache between runs, so repeat builds stay fast.
@@ -18,10 +17,6 @@ args=(
   -v "$REPO:/app" -w /app
   -v toddler_lock_gradle:/root/.gradle
 )
-# Without the key folder, the debug build uses the default debug key.
-if [[ -d $SIGNING ]]; then
-  args+=(-v "$SIGNING:/signing:ro" -e TODDLER_LOCK_SIGNING_DIR=/signing)
-fi
 
 case "${1:-check}" in
   check)

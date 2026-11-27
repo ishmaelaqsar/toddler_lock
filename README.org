@@ -16,9 +16,8 @@ tool/verify.sh format   # rewrite Kotlin files with ktlint
 tool/verify.sh shell    # interactive shell in the container
 #+END_SRC
 
-When ~../.signing/toddler_lock/~ exists next to the repo, ~tool/verify.sh~ signs the debug APK with the project key in it.
-Otherwise the debug APK has the default debug key.
-The key never goes in the repo.
+The CI release job signs with the project key, which only the repo secrets hold.
+Every other build has the debug key.
 
 *** Gradle distribution without access to ~github.com~
 
