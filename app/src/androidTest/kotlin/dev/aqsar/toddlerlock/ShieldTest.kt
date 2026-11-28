@@ -77,6 +77,9 @@ class ShieldTest {
         device.executeShellCommand("settings put secure enabled_accessibility_services $SERVICE")
         device.executeShellCommand("settings put secure accessibility_enabled 1")
         assertTrue("LockService is not connected", waitFor { LockService.instance != null })
+        // After a PIN test, the emulator can lose 3-button navigation, and the bar then has no Home button.
+        device.executeShellCommand("cmd overlay enable-exclusive --category $THREE_BUTTON")
+        assertSoon("Navigation mode", "0") { device.executeShellCommand("settings get secure navigation_mode").trim() }
         // Each test starts from the default settings, whatever an earlier test set.
         prefs.limitMinutes = 0
         prefs.check = UnlockCheck.HOLD_ONLY
@@ -663,6 +666,7 @@ class ShieldTest {
         const val REVEAL_TRIES = 3
         const val REVEAL_WAIT_MS = 4_000L
         const val MAX_NODES = 40
+        const val THREE_BUTTON = "com.android.internal.systemui.navbar.threebutton"
         const val PIN = "1234"
         const val PIN_PAD_MS = 5_000L
         const val HOLD_MARGIN_MS = 1_000L
