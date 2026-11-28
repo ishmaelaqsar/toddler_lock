@@ -20,13 +20,15 @@ import android.widget.TextView
 import dev.aqsar.toddlerlock.core.Ask
 import dev.aqsar.toddlerlock.core.Box
 import dev.aqsar.toddlerlock.core.Hold
+import dev.aqsar.toddlerlock.core.IconPlace
 import dev.aqsar.toddlerlock.core.Session
 import dev.aqsar.toddlerlock.core.Strips
 import dev.aqsar.toddlerlock.core.Touch
 import dev.aqsar.toddlerlock.core.appsButtonBox
 import dev.aqsar.toddlerlock.core.barSides
-import dev.aqsar.toddlerlock.core.lockIconBox
+import dev.aqsar.toddlerlock.core.iconBox
 import dev.aqsar.toddlerlock.core.navKnown
+import dev.aqsar.toddlerlock.core.nearestPlace
 import dev.aqsar.toddlerlock.core.strips
 import kotlin.math.roundToInt
 
@@ -59,9 +61,10 @@ class Overlays(
 }
 
 /**
- * The full-display window of a lock. With touch blocked, when the time is up, or while the keypad
- * or the panel is open, it takes every touch. With touch allowed, it takes the touches on the bar
- * strips only, and the rest go to the app under it.
+ * The full-display window of a lock. With touch blocked, when the time is up, while the keypad or
+ * the panel is open, while the parent moves the lock icon, or before the bars are measured, it takes
+ * every touch. With touch allowed, it takes the touches on the bar strips only, and the rest go to
+ * the app under it.
  */
 @SuppressLint("ViewConstructor")
 class ShieldView(
@@ -79,6 +82,18 @@ class ShieldView(
             visibility = GONE
         }
     internal val holdRing = HoldRing(service, hold)
+    internal val moveHint =
+        TextView(service).apply {
+            setText(R.string.move_hint)
+            setTextColor(Color.WHITE)
+            setBackgroundColor(HINT_COLOUR)
+            textSize = HINT_SP
+            gravity = Gravity.CENTER
+            val padding = (HINT_PADDING_DP * resources.displayMetrics.density).roundToInt()
+            setPadding(padding, padding, padding, padding)
+            visibility = GONE
+        }
+    private val prefs = Prefs(service)
     internal val keypad = Keypad(themed, onRight = service::onKeypadRight, onClose = ::dialogClosed)
     internal val panel = ParentPanel(themed, service, onClose = ::dialogClosed)
     private val appsIcon = service.getDrawable(R.drawable.ic_apps)!!
@@ -86,19 +101,23 @@ class ShieldView(
     private var session = Session(emptySet(), Touch.BLOCKED)
     internal var strips = Strips(null, null, null, null)
         private set
+    private var sides = Box(0, 0, 0, 0)
     private var icon = Box(0, 0, 0, 0)
     private var apps = Box(0, 0, 0, 0)
     private var barsKnown = true
+    private var moving = false
     private val finish =
         Runnable {
             if (hold.complete(SystemClock.uptimeMillis())) service.onHold()
         }
     private val remeasure = Runnable { requestLayout() }
+    private val moveTimeout = Runnable { endMove(null) }
 
     init {
         setWillNotDraw(false)
         addView(done)
         addView(holdRing)
+        addView(moveHint)
         addView(keypad)
         addView(panel)
     }
@@ -123,6 +142,47 @@ class ShieldView(
         applyTouchableRegion()
     }
 
+    /** The next drag places the lock icon. When the finger lifts, the icon goes to the nearest bar. */
+    fun startMove() {
+        moving = true
+        holdRing.moving = true
+        moveHint.visibility = VISIBLE
+        applyTouchableRegion()
+        postDelayed(moveTimeout, MOVE_TIMEOUT_MS)
+    }
+
+    private fun endMove(place: IconPlace?) {
+        removeCallbacks(moveTimeout)
+        moving = false
+        holdRing.moving = false
+        moveHint.visibility = GONE
+        if (place != null) prefs.iconPlace = place
+        requestLayout()
+        applyTouchableRegion()
+    }
+
+    // The icon follows the finger, so the parent sees where it goes.
+    private fun move(event: MotionEvent) {
+        val x = event.x.roundToInt()
+        val y = event.y.roundToInt()
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                removeCallbacks(moveTimeout)
+                val left = (x - icon.width / 2).coerceIn(0, width - icon.width)
+                val top = (y - icon.height / 2).coerceIn(0, height - icon.height)
+                holdRing.layout(left, top, left + icon.width, top + icon.height)
+            }
+
+            MotionEvent.ACTION_UP -> {
+                endMove(nearestPlace(x, y, width, height, sides))
+            }
+
+            MotionEvent.ACTION_CANCEL -> {
+                endMove(null)
+            }
+        }
+    }
+
     private fun dialogClosed() {
         if (!dialogOpen()) holdRing.visibility = VISIBLE
         applyTouchableRegion()
@@ -141,7 +201,7 @@ class ShieldView(
         // The shield covers the bars, so it gets no bar insets of its own.
         val insets = context.getSystemService(WindowManager::class.java).maximumWindowMetrics.windowInsets
         val nav = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).toBox()
-        val sides =
+        sides =
             barSides(
                 listOf(
                     WindowInsets.Type.tappableElement(),
@@ -156,8 +216,8 @@ class ShieldView(
         if (!barsKnown) postDelayed(remeasure, REMEASURE_MS)
         val minSize = (MIN_BUTTON_DP * resources.displayMetrics.density).roundToInt()
         strips = strips(width, height, sides)
-        icon = lockIconBox(width, height, sides, minSize, rtl = layoutDirection == LAYOUT_DIRECTION_RTL)
         apps = appsButtonBox(width, height, sides, minSize)
+        icon = iconBox(prefs.iconPlace, width, height, sides, minSize, rtl = layoutDirection == LAYOUT_DIRECTION_RTL, apps)
         appsIcon.setBounds(
             apps.left + apps.width / 4,
             apps.top + apps.height / 4,
@@ -173,6 +233,7 @@ class ShieldView(
         val atMostHeight = MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST)
         keypad.measure(atMostWidth, atMostHeight)
         panel.measure(atMostWidth, atMostHeight)
+        moveHint.measure(atMostWidth, atMostHeight)
     }
 
     override fun onLayout(
@@ -182,10 +243,11 @@ class ShieldView(
         r: Int,
         b: Int,
     ) {
-        holdRing.layout(icon.left, icon.top, icon.right, icon.bottom)
+        if (!moving) holdRing.layout(icon.left, icon.top, icon.right, icon.bottom)
         done.layout(0, 0, r - l, b - t)
         centre(keypad)
         centre(panel)
+        centre(moveHint)
         applyTouchableRegion()
     }
 
@@ -215,6 +277,10 @@ class ShieldView(
     // already on the screen, and gives it a finger that lands elsewhere during a hold. The keypad and
     // the panel are plain views, so they get the normal dispatch.
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (moving) {
+            move(event)
+            return true
+        }
         if (dialogOpen()) return super.dispatchTouchEvent(event)
         val index = event.actionIndex
         val pointer = event.getPointerId(index)
@@ -246,6 +312,7 @@ class ShieldView(
         super.onDetachedFromWindow()
         removeCallbacks(finish)
         removeCallbacks(remeasure)
+        removeCallbacks(moveTimeout)
         hold.cancel()
     }
 
@@ -259,7 +326,7 @@ class ShieldView(
     // each state uses the same call.
     private fun applyTouchableRegion() {
         val boxes =
-            if (session.touch == Touch.BLOCKED || session.timeUp || dialogOpen() || !barsKnown) {
+            if (session.touch == Touch.BLOCKED || session.timeUp || dialogOpen() || !barsKnown || moving) {
                 listOf(Box(0, 0, width, height))
             } else {
                 listOfNotNull(strips.top, strips.bottom, strips.left, strips.right, icon, apps.takeIf { showsApps() })
@@ -277,6 +344,10 @@ class ShieldView(
     private companion object {
         const val REVEAL_MS = 3_000L
         const val REMEASURE_MS = 500L
+        const val MOVE_TIMEOUT_MS = 10_000L
+        const val HINT_SP = 20f
+        const val HINT_PADDING_DP = 16
+        const val HINT_COLOUR = 0xCC000000.toInt()
         const val MIN_BUTTON_DP = 48
         const val DONE_SP = 64f
         const val CALM_COLOUR = 0xFF27445C.toInt()

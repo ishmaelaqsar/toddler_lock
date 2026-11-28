@@ -18,6 +18,7 @@ class ParentPanel(
 ) : LinearLayout(context) {
     internal val touch = button { service.switchTouch() }
     internal val moreTime = button(R.string.more_time) { service.moreTime() }
+    internal val moveIcon = button(R.string.move_icon) { service.moveIcon() }
     internal val endLock = button(R.string.end_lock) { service.stopLock() }
     private val timeout = Runnable { close() }
 
@@ -28,7 +29,9 @@ class ParentPanel(
         setPadding(padding, padding, padding, padding)
         minimumWidth = (MIN_WIDTH_DP * resources.displayMetrics.density).roundToInt()
         setBackgroundColor(TypedValue().also { context.theme.resolveAttribute(android.R.attr.colorBackground, it, true) }.data)
-        for (button in listOf(touch, moreTime, endLock)) addView(button, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        listOf(touch, moreTime, moveIcon, endLock).forEach {
+            addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
     }
 
     fun open(session: Session) {

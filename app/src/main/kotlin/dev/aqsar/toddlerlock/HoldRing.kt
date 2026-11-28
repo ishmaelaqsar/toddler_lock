@@ -26,6 +26,13 @@ class HoldRing(
         }
     private val arc = RectF()
 
+    /** While the parent moves the icon, it shows in full. */
+    var moving = false
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     init {
         contentDescription = context.getString(R.string.hold_to_unlock)
     }
@@ -43,8 +50,8 @@ class HoldRing(
 
     override fun onDraw(canvas: Canvas) {
         val now = SystemClock.uptimeMillis()
-        if (!hold.visible(now)) return
-        canvas.saveLayerAlpha(null, if (hold.active) OPAQUE else FAINT)
+        if (!moving && !hold.visible(now)) return
+        canvas.saveLayerAlpha(null, if (hold.active || moving) OPAQUE else FAINT)
         canvas.drawCircle(width / 2f, height / 2f, width / 2f, disc)
         icon.draw(canvas)
         if (hold.active) {

@@ -28,6 +28,7 @@ import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import dev.aqsar.toddlerlock.core.Box
+import dev.aqsar.toddlerlock.core.Edge
 import dev.aqsar.toddlerlock.core.Pin
 import dev.aqsar.toddlerlock.core.SYSTEM_UI
 import dev.aqsar.toddlerlock.core.Session
@@ -87,6 +88,7 @@ class ShieldTest {
         prefs.check = UnlockCheck.HOLD_ONLY
         prefs.holdSeconds = 2
         prefs.pin = null
+        prefs.iconPlace = null
     }
 
     @After
@@ -361,6 +363,21 @@ class ShieldTest {
     }
 
     @Test
+    fun movedIconUnlocksAtItsNewPlace() {
+        start(PlainFixtureActivity::class.java)
+        val shield = lock()
+        hold(shield, revealAt = middle)
+        waitShown(shield.panel)
+        tap(shield.panel.moveIcon)
+        waitShown(shield.moveHint)
+        drag(onMain { centre(shield.holdRing) }, Point(display.left + display.width() / 10, display.top + 1))
+        assertSoon("Edge of the saved place", Edge.TOP) { prefs.iconPlace?.edge }
+        assertSoon("Top of the lock icon", 0) { onMain { shield.holdRing.top } }
+        hold(shield, revealAt = middle)
+        waitShown(shield.panel)
+    }
+
+    @Test
     fun controlPowerMenuOpens() {
         start(PlainFixtureActivity::class.java)
         openPowerMenu()
@@ -444,6 +461,22 @@ class ShieldTest {
             SystemClock.sleep(POLL_MS)
         }
         inject(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, point)
+    }
+
+    /** A finger from [from] to [to] on the lock window, with moves that the clock times. */
+    private fun drag(
+        from: Point,
+        to: Point,
+    ) {
+        waitLockTakes(from, lockTakes = true)
+        val down = SystemClock.uptimeMillis()
+        inject(down, down, MotionEvent.ACTION_DOWN, from)
+        for (step in 1..DRAG_STEPS) {
+            SystemClock.sleep(DRAG_STEP_MS)
+            val point = Point(from.x + (to.x - from.x) * step / DRAG_STEPS, from.y + (to.y - from.y) * step / DRAG_STEPS)
+            inject(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, point)
+        }
+        inject(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, to)
     }
 
     private fun inject(
@@ -729,6 +762,8 @@ class ShieldTest {
         const val HOLD_MARGIN_MS = 1_000L
         const val RESTING_MS = 5_000L
         const val POLL_MS = 100L
+        const val DRAG_STEPS = 10
+        const val DRAG_STEP_MS = 20L
         val HOME_ID: Pattern = Pattern.compile(".*:id/home")
         val POWER_MENU_TEXT: Pattern = Pattern.compile("(?i)power off|restart")
     }

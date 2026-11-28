@@ -136,6 +136,10 @@ class LockService : AccessibilityService() {
         session?.let { setSession(it.switchTouch()) }
     }
 
+    internal fun moveIcon() {
+        overlays?.shield?.startMove()
+    }
+
     internal fun moreTime() {
         session?.let { setSession(it.extend(SystemClock.elapsedRealtime(), MORE_TIME_MS)) }
     }

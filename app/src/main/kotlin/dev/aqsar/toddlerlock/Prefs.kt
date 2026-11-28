@@ -1,6 +1,7 @@
 package dev.aqsar.toddlerlock
 
 import android.content.Context
+import dev.aqsar.toddlerlock.core.IconPlace
 import dev.aqsar.toddlerlock.core.Pin
 import dev.aqsar.toddlerlock.core.UnlockCheck
 
@@ -33,6 +34,11 @@ class Prefs(
         get() = prefs.getString(PIN, null)?.let(Pin::decode)
         set(value) = prefs.edit().putString(PIN, value?.encode()).apply()
 
+    /** Null puts the lock icon at its default place. */
+    var iconPlace: IconPlace?
+        get() = IconPlace.decode(prefs.getString(ICON_PLACE, null))
+        set(value) = prefs.edit().putString(ICON_PLACE, value?.encode()).apply()
+
     /** The running session, so that a restart of the service can restore it. */
     var session: String?
         get() = prefs.getString(SESSION, null)
@@ -44,6 +50,7 @@ class Prefs(
         const val CHECK = "unlock_check"
         const val HOLD = "hold_seconds"
         const val PIN = "pin"
+        const val ICON_PLACE = "icon_place"
         const val SESSION = "session"
     }
 }
