@@ -7,6 +7,9 @@ package dev.aqsar.toddlerlock.core
 fun barSides(insets: List<Box>) =
     Box(insets.maxOf { it.left }, insets.maxOf { it.top }, insets.maxOf { it.right }, insets.maxOf { it.bottom })
 
+/** The app needs 3-button navigation, so a navigation bar inset of 0 on every side means the bar is not known yet. */
+fun navKnown(nav: Box) = nav.left > 0 || nav.top > 0 || nav.right > 0 || nav.bottom > 0
+
 fun strips(
     width: Int,
     height: Int,

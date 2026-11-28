@@ -26,6 +26,7 @@ import dev.aqsar.toddlerlock.core.Touch
 import dev.aqsar.toddlerlock.core.appsButtonBox
 import dev.aqsar.toddlerlock.core.barSides
 import dev.aqsar.toddlerlock.core.lockIconBox
+import dev.aqsar.toddlerlock.core.navKnown
 import dev.aqsar.toddlerlock.core.strips
 import kotlin.math.roundToInt
 
@@ -87,10 +88,12 @@ class ShieldView(
         private set
     private var icon = Box(0, 0, 0, 0)
     private var apps = Box(0, 0, 0, 0)
+    private var barsKnown = true
     private val finish =
         Runnable {
             if (hold.complete(SystemClock.uptimeMillis())) service.onHold()
         }
+    private val remeasure = Runnable { requestLayout() }
 
     init {
         setWillNotDraw(false)
@@ -137,15 +140,20 @@ class ShieldView(
         setMeasuredDimension(width, height)
         // The shield covers the bars, so it gets no bar insets of its own.
         val insets = context.getSystemService(WindowManager::class.java).maximumWindowMetrics.windowInsets
+        val nav = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).toBox()
         val sides =
             barSides(
                 listOf(
-                    WindowInsets.Type.navigationBars(),
                     WindowInsets.Type.tappableElement(),
                     WindowInsets.Type.mandatorySystemGestures(),
                     WindowInsets.Type.statusBars(),
-                ).map { insets.getInsetsIgnoringVisibility(it).toBox() },
+                ).map { insets.getInsetsIgnoringVisibility(it).toBox() } + nav,
             )
+        // A measure can run before the taskbar exists, and its strips would leave the bar open. The
+        // shield then takes every touch until a later measure finds the bar.
+        barsKnown = navKnown(nav)
+        removeCallbacks(remeasure)
+        if (!barsKnown) postDelayed(remeasure, REMEASURE_MS)
         val minSize = (MIN_BUTTON_DP * resources.displayMetrics.density).roundToInt()
         strips = strips(width, height, sides)
         icon = lockIconBox(width, height, sides, minSize, rtl = layoutDirection == LAYOUT_DIRECTION_RTL)
@@ -243,7 +251,7 @@ class ShieldView(
     // each state uses the same call.
     private fun applyTouchableRegion() {
         val boxes =
-            if (session.touch == Touch.BLOCKED || session.timeUp || dialogOpen()) {
+            if (session.touch == Touch.BLOCKED || session.timeUp || dialogOpen() || !barsKnown) {
                 listOf(Box(0, 0, width, height))
             } else {
                 listOfNotNull(strips.top, strips.bottom, strips.left, strips.right, icon, apps.takeIf { showsApps() })
@@ -260,6 +268,7 @@ class ShieldView(
 
     private companion object {
         const val REVEAL_MS = 3_000L
+        const val REMEASURE_MS = 500L
         const val MIN_BUTTON_DP = 48
         const val DONE_SP = 64f
         const val CALM_COLOUR = 0xFF27445C.toInt()

@@ -55,6 +55,7 @@ class ShieldTest {
     private val prefs by lazy { Prefs(instrumentation.targetContext) }
     private var holdNote = "No hold ran."
     private var pinSet = false
+    private var lockScreenOff = false
     private val middle by lazy { Point(display.centerX(), display.centerY()) }
     private val topEdge by lazy { Point(display.centerX(), display.top) }
     private val bottomEdge by lazy { Point(display.centerX(), display.bottom - 1) }
@@ -90,8 +91,15 @@ class ShieldTest {
     @After
     fun tearDown() {
         device.wakeUp()
-        // A PIN lock screen does not go with `wm dismiss-keyguard`.
-        if (pinSet) device.executeShellCommand("locksettings clear --old $PIN")
+        // A PIN lock screen does not go with `wm dismiss-keyguard`. After a PIN unlock in CI, the
+        // taskbar showed no navigation buttons in later tests, so a lock screen with no PIN sets the
+        // bar state again.
+        if (pinSet) {
+            device.executeShellCommand("locksettings clear --old $PIN")
+            device.sleep()
+            device.wakeUp()
+        }
+        if (lockScreenOff) device.executeShellCommand("locksettings set-disabled false")
         device.executeShellCommand("wm dismiss-keyguard")
         onMain { LockService.instance?.stopLock() }
         device.executeShellCommand("cmd statusbar collapse")
@@ -319,6 +327,39 @@ class ShieldTest {
         assertEquals("Fixture touches after the tile", 0, FixtureActivity.touches.get())
     }
 
+    // With no lock screen, a new shield comes at once after the wake, while the old hold still runs.
+    @Test
+    fun holdDoesNotOutliveTheShield() {
+        device.executeShellCommand("locksettings set-disabled true")
+        lockScreenOff = true
+        prefs.holdSeconds = 5
+        start(PlainFixtureActivity::class.java)
+        val shield = lock()
+        val service = LockService.instance!!
+        val icon = onMain { centre(shield.holdRing) }
+        tapAt(middle, lockTakes = true)
+        val down = SystemClock.uptimeMillis()
+        inject(down, down, MotionEvent.ACTION_DOWN, icon)
+        device.sleep()
+        device.wakeUp()
+        assertSoon("Shield laid out after the wake", true) { onMain { service.overlays?.shield?.isLaidOut == true } }
+        SystemClock.sleep(prefs.holdSeconds * 1_000L + HOLD_MARGIN_MS)
+        val panel =
+            onMain {
+                service.overlays
+                    ?.shield
+                    ?.panel
+                    ?.isShown
+            }
+        // The window of the down event is gone, so the system can drop this up event.
+        val up = MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, icon.x.toFloat(), icon.y.toFloat(), 0)
+        up.source = InputDevice.SOURCE_TOUCHSCREEN
+        uiAutomation().injectInputEvent(up, true)
+        up.recycle()
+        assertEquals("Panel shown on the new shield after the old hold time", false, panel)
+        assertEquals("Locked after the old hold time", true, service.locked)
+    }
+
     @Test
     fun controlPowerMenuOpens() {
         start(PlainFixtureActivity::class.java)
@@ -512,7 +553,16 @@ class ShieldTest {
         val windows = uiAutomation().windows
         val names = windows.joinToString { "${it.title} (${it.root?.packageName})" }
         val taskbar = windows.firstOrNull { it.title?.toString() == "Taskbar" }?.root
-        return "Fixture bars visible: $bars. Windows: $names. Taskbar nodes: ${taskbar?.let(::nodes) ?: "no Taskbar window"}."
+        // The taskbar hides a navigation button that a status bar disable flag turns off.
+        val disabled =
+            device
+                .executeShellCommand("dumpsys statusbar")
+                .lineSequence()
+                .filter { "disable" in it.lowercase() }
+                .take(MAX_DISABLE_LINES)
+                .joinToString(" | ") { it.trim() }
+        return "Fixture bars visible: $bars. Windows: $names. Status bar disable state: $disabled. " +
+            "Taskbar nodes: ${taskbar?.let(::nodes) ?: "no Taskbar window"}."
     }
 
     /** Every node under [root], with its bounds and visibility, up to [MAX_NODES]. */
@@ -666,6 +716,7 @@ class ShieldTest {
         const val REVEAL_TRIES = 3
         const val REVEAL_WAIT_MS = 4_000L
         const val MAX_NODES = 40
+        const val MAX_DISABLE_LINES = 8
         const val THREE_BUTTON = "com.android.internal.systemui.navbar.threebutton"
         const val PIN = "1234"
         const val PIN_PAD_MS = 5_000L

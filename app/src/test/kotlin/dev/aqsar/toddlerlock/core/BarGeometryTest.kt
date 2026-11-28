@@ -46,6 +46,11 @@ class BarGeometryTest {
     }
 
     @Test
+    fun navigationBarIsKnownWithAnInsetOnAnySide() {
+        assertEquals(listOf(false, true, true), listOf(Box(0, 0, 0, 0), Box(0, 0, 0, 120), Box(96, 0, 0, 0)).map(::navKnown))
+    }
+
+    @Test
     fun appsButtonSitsInTheCentreOfTheBottomStrip() {
         assertEquals(Box(1220, 1480, 1340, 1600), appsButtonBox(2560, 1600, Box(0, 0, 0, 120), minSize = 96))
     }
