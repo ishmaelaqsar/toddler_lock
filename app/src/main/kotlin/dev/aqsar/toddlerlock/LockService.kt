@@ -16,11 +16,11 @@ import android.provider.Settings
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import dev.aqsar.toddlerlock.core.Guard
-import dev.aqsar.toddlerlock.core.SYSTEM_UI
 import dev.aqsar.toddlerlock.core.Session
 import dev.aqsar.toddlerlock.core.Touch
 import dev.aqsar.toddlerlock.core.askAfterHold
 import dev.aqsar.toddlerlock.core.encode
+import dev.aqsar.toddlerlock.core.frontAfter
 import dev.aqsar.toddlerlock.core.isAway
 import dev.aqsar.toddlerlock.core.restore
 import kotlin.random.Random
@@ -41,6 +41,10 @@ class LockService : AccessibilityService() {
 
     /** The package of the last app in front, in memory only, so the tile knows what to shield. */
     private var front: String? = null
+
+    /** The package of the last window in front, so the guard knows if a foreign window stays. */
+    private var topWindow: String? = null
+    private val launchIcons = HashMap<String, Boolean>()
 
     /** The screen is off or the lock screen is up. The session stays, with no overlay. */
     private var away = false
@@ -86,8 +90,8 @@ class LockService : AccessibilityService() {
         syncAway()
         val pkg = event.packageName?.toString()
         val keyboard = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.substringBefore('/')
-        // The shade and the keyboard sit over an app, so they do not change the app in front.
-        if (pkg != null && pkg != SYSTEM_UI && pkg != keyboard) front = pkg
+        topWindow = frontAfter(topWindow, pkg, keyboard) { true }
+        front = frontAfter(front, pkg, keyboard, ::hasLaunchIcon)
         val session = session ?: return
         when (guard.decide(session, pkg, event.className?.toString(), packageName, keyboard, away, SystemClock.uptimeMillis())) {
             Guard.Action.NONE -> Unit
@@ -169,8 +173,10 @@ class LockService : AccessibilityService() {
     // Back first, because it closes a foreign screen inside the allowed app, for example a browser tab.
     private fun bounce(foreign: String) {
         performGlobalAction(GLOBAL_ACTION_BACK)
-        handler.postDelayed({ if (front == foreign) openHome() }, Guard.RECHECK_MS)
+        handler.postDelayed({ if (topWindow == foreign) openHome() }, Guard.RECHECK_MS)
     }
+
+    private fun hasLaunchIcon(pkg: String) = launchIcons.getOrPut(pkg) { packageManager.getLaunchIntentForPackage(pkg) != null }
 
     /** Opens the allowed app, or the child launcher when the session has several apps. */
     internal fun openHome() {
