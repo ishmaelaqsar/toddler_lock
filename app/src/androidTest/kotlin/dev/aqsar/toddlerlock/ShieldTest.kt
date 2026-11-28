@@ -343,9 +343,15 @@ class ShieldTest {
         val down = SystemClock.uptimeMillis()
         inject(down, down, MotionEvent.ACTION_DOWN, icon)
         screenOff()
+        // Android can skip a short screen-off. The old shield then stays, and the hold on it is real.
+        assertSoon("Overlay present with the screen off", false) { onMain { service.overlays != null } }
         device.wakeUp()
-        assertSoon("Shield laid out after the wake", true) { onMain { service.overlays?.shield?.isLaidOut == true } }
-        SystemClock.sleep(prefs.holdSeconds * 1_000L + HOLD_MARGIN_MS)
+        assertSoon("New shield laid out after the wake", true) {
+            onMain { service.overlays?.shield.let { it != null && it !== shield && it.isLaidOut } }
+        }
+        val newShieldMs = SystemClock.uptimeMillis() - down
+        assertTrue("New shield after $newShieldMs ms, not within the hold time", newShieldMs < prefs.holdSeconds * 1_000L)
+        SystemClock.sleep(down + prefs.holdSeconds * 1_000L + HOLD_MARGIN_MS - SystemClock.uptimeMillis())
         val panel =
             onMain {
                 service.overlays
