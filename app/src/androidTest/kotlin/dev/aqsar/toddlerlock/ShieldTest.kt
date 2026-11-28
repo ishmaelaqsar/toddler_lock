@@ -26,6 +26,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import dev.aqsar.toddlerlock.core.Box
 import dev.aqsar.toddlerlock.core.Pin
 import dev.aqsar.toddlerlock.core.SYSTEM_UI
@@ -53,6 +54,7 @@ class ShieldTest {
     private lateinit var device: UiDevice
     private val prefs by lazy { Prefs(instrumentation.targetContext) }
     private var holdNote = "No hold ran."
+    private var pinSet = false
     private val middle by lazy { Point(display.centerX(), display.centerY()) }
     private val topEdge by lazy { Point(display.centerX(), display.top) }
     private val bottomEdge by lazy { Point(display.centerX(), display.bottom - 1) }
@@ -85,6 +87,8 @@ class ShieldTest {
     @After
     fun tearDown() {
         device.wakeUp()
+        // A PIN lock screen does not go with `wm dismiss-keyguard`.
+        if (pinSet) device.executeShellCommand("locksettings clear --old $PIN")
         device.executeShellCommand("wm dismiss-keyguard")
         onMain { LockService.instance?.stopLock() }
         device.executeShellCommand("cmd statusbar collapse")
@@ -205,7 +209,7 @@ class ShieldTest {
     fun holdThenEndLockInAnAllowedSession() {
         start(PlainFixtureActivity::class.java)
         val shield = lock(Touch.ALLOWED)
-        hold(shield, revealAt = centre(onMain { shield.strips.bottom }!!))
+        hold(shield, revealAt = bottomStrip(shield))
         waitShown(shield.panel)
         tap(shield.panel.endLock)
         assertSoon("Locked after End lock", false) { LockService.instance?.locked }
@@ -269,20 +273,20 @@ class ShieldTest {
         waitShown(shield.panel)
     }
 
+    // A PIN, as on a family tablet, so the screen always comes on locked.
     @Test
     fun lockScreenTakesTheShieldAwayUntilTheUnlock() {
+        setPin()
         start(PlainFixtureActivity::class.java)
         lock()
         val service = LockService.instance!!
         device.sleep()
         assertSoon("Overlay present with the screen off", false) { onMain { service.overlays != null } }
         device.wakeUp()
-        // With no lock screen, the overlay comes back at once.
-        if (waitFor(KEYGUARD_MS) { keyguardLocked() }) {
-            SystemClock.sleep(SETTLE_MS)
-            assertEquals("Overlay present over the lock screen", false, onMain { service.overlays != null })
-            device.executeShellCommand("wm dismiss-keyguard")
-        }
+        assertSoon("Lock screen locked after the wake", true) { keyguardLocked() }
+        SystemClock.sleep(SETTLE_MS)
+        assertEquals("Overlay present over the lock screen", false, onMain { service.overlays != null })
+        unlockWithPin()
         assertSoon("Shield laid out after the unlock", true) { onMain { service.overlays?.shield?.isLaidOut == true } }
         assertEquals("Locked after the unlock", true, service.locked)
         assertSoon("Fixture in front after the unlock", true, detail = ::inFront) { FixtureActivity.resumed }
@@ -291,6 +295,25 @@ class ShieldTest {
         tapAt(middle, lockTakes = true)
         SystemClock.sleep(SETTLE_MS)
         assertEquals("Fixture touches after the unlock", 0, FixtureActivity.touches.get())
+    }
+
+    @Test
+    fun tileLocksAfterAScreenLockAndUnlock() {
+        setPin()
+        start(PlainFixtureActivity::class.java)
+        device.sleep()
+        device.wakeUp()
+        assertSoon("Lock screen locked after the wake", true) { keyguardLocked() }
+        unlockWithPin()
+        assertSoon("Fixture in front after the unlock", true, detail = ::inFront) { FixtureActivity.resumed }
+        val service = LockService.instance!!
+        onMain { service.startShield() }
+        assertSoon("Shield laid out after the tile", true) { onMain { service.overlays?.shield?.isLaidOut == true } }
+        device.waitForIdle()
+        FixtureActivity.touches.set(0)
+        tapAt(middle, lockTakes = true)
+        SystemClock.sleep(SETTLE_MS)
+        assertEquals("Fixture touches after the tile", 0, FixtureActivity.touches.get())
     }
 
     @Test
@@ -336,7 +359,7 @@ class ShieldTest {
             }
         assertSoon("Shield laid out", true) { onMain { shield.isLaidOut } }
         // A gesture at once after the start must reach the lock window, not the window under it.
-        waitLockTakes(if (touch == Touch.BLOCKED) middle else centre(onMain { shield.strips.bottom }!!), lockTakes = true)
+        waitLockTakes(if (touch == Touch.BLOCKED) middle else bottomStrip(shield), lockTakes = true)
         device.waitForIdle()
         FixtureActivity.touches.set(0)
         return shield
@@ -508,6 +531,26 @@ class ShieldTest {
 
     private fun keyguardLocked() = instrumentation.targetContext.getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
+    private fun setPin() {
+        device.executeShellCommand("locksettings set-pin $PIN")
+        pinSet = true
+    }
+
+    /** Opens the PIN pad and types the PIN, as the parent does. */
+    private fun unlockWithPin() {
+        device.executeShellCommand("wm dismiss-keyguard")
+        val pad = device.wait(Until.hasObject(By.res(SYSTEM_UI, "pinEntry")), PIN_PAD_MS)
+        device.executeShellCommand("input text $PIN")
+        device.executeShellCommand("input keyevent KEYCODE_ENTER")
+        assertSoon("Lock screen locked after the PIN, PIN pad found: $pad", false, detail = ::screen) { keyguardLocked() }
+    }
+
+    /** The centre of the bottom strip. A measure that runs before the bar is known gives no strip. */
+    private fun bottomStrip(shield: ShieldView): Point {
+        assertSoon("Bottom strip measured", true, detail = ::windowList) { onMain { shield.strips.bottom } != null }
+        return centre(onMain { shield.strips.bottom }!!)
+    }
+
     /** Opens the power menu as a long press of the power key does, and checks the class name that the guard reads. */
     private fun openPowerMenu() {
         val automation = uiAutomation()
@@ -620,7 +663,8 @@ class ShieldTest {
         const val REVEAL_TRIES = 3
         const val REVEAL_WAIT_MS = 4_000L
         const val MAX_NODES = 40
-        const val KEYGUARD_MS = 2_000L
+        const val PIN = "1234"
+        const val PIN_PAD_MS = 5_000L
         const val HOLD_MARGIN_MS = 1_000L
         const val RESTING_MS = 5_000L
         const val POLL_MS = 100L
