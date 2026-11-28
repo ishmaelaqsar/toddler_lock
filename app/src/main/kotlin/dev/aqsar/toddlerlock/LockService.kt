@@ -47,7 +47,8 @@ class LockService : AccessibilityService() {
     private val launchIcons = HashMap<String, Boolean>()
 
     /** The screen is off or the lock screen is up. The session stays, with no overlay. */
-    private var away = false
+    internal var away = false
+        private set
 
     // Handler time stops in deep sleep, so each screen event also schedules the time limit again.
     // The action does not matter, because the state comes from a live read.

@@ -56,6 +56,7 @@ class ShieldTest {
     private var holdNote = "No hold ran."
     private var pinSet = false
     private var lockScreenOff = false
+    private var screenCycled = false
     private val middle by lazy { Point(display.centerX(), display.centerY()) }
     private val topEdge by lazy { Point(display.centerX(), display.top) }
     private val bottomEdge by lazy { Point(display.centerX(), display.bottom - 1) }
@@ -91,18 +92,15 @@ class ShieldTest {
     @After
     fun tearDown() {
         device.wakeUp()
-        // A PIN lock screen does not go with `wm dismiss-keyguard`. After a PIN unlock in CI, the
-        // taskbar showed no navigation buttons in later tests, so a lock screen with no PIN sets the
-        // bar state again.
-        if (pinSet) {
-            device.executeShellCommand("locksettings clear --old $PIN")
-            device.sleep()
-            device.wakeUp()
-        }
+        // A PIN lock screen does not go with `wm dismiss-keyguard`.
+        if (pinSet) device.executeShellCommand("locksettings clear --old $PIN")
         if (lockScreenOff) device.executeShellCommand("locksettings set-disabled false")
         device.executeShellCommand("wm dismiss-keyguard")
         onMain { LockService.instance?.stopLock() }
         device.executeShellCommand("cmd statusbar collapse")
+        // In CI, after a screen cycle, the taskbar showed no navigation buttons in every later test.
+        // A new launcher process builds the taskbar again, and Home starts it.
+        if (screenCycled) device.executeShellCommand("am force-stop ${device.launcherPackageName}")
         device.pressHome()
         // The next test must not start its fixture during the animation to the home screen.
         device.waitForIdle()
@@ -213,7 +211,9 @@ class ShieldTest {
         val back = waitFor { onMain { resumedActivity() } != null }
         val backMs = SystemClock.uptimeMillis() - startedMs
         val times = "Settings left the front: $gone, after $goneMs ms. The allowed app came back: $back, after $backMs ms."
-        assertTrue("$times ${inFront()}", gone && back)
+        val service = LockService.instance
+        val state = "Service away: ${service?.away}, touch: ${service?.session?.touch}."
+        assertTrue("$times $state ${inFront()}", gone && back)
     }
 
     @Test
@@ -291,7 +291,7 @@ class ShieldTest {
         start(PlainFixtureActivity::class.java)
         lock()
         val service = LockService.instance!!
-        device.sleep()
+        screenOff()
         assertSoon("Overlay present with the screen off", false) { onMain { service.overlays != null } }
         device.wakeUp()
         assertSoon("Lock screen locked after the wake", true) { keyguardLocked() }
@@ -312,7 +312,7 @@ class ShieldTest {
     fun tileLocksAfterAScreenLockAndUnlock() {
         setPin()
         start(PlainFixtureActivity::class.java)
-        device.sleep()
+        screenOff()
         device.wakeUp()
         assertSoon("Lock screen locked after the wake", true) { keyguardLocked() }
         unlockWithPin()
@@ -340,7 +340,7 @@ class ShieldTest {
         tapAt(middle, lockTakes = true)
         val down = SystemClock.uptimeMillis()
         inject(down, down, MotionEvent.ACTION_DOWN, icon)
-        device.sleep()
+        screenOff()
         device.wakeUp()
         assertSoon("Shield laid out after the wake", true) { onMain { service.overlays?.shield?.isLaidOut == true } }
         SystemClock.sleep(prefs.holdSeconds * 1_000L + HOLD_MARGIN_MS)
@@ -553,15 +553,15 @@ class ShieldTest {
         val windows = uiAutomation().windows
         val names = windows.joinToString { "${it.title} (${it.root?.packageName})" }
         val taskbar = windows.firstOrNull { it.title?.toString() == "Taskbar" }?.root
-        // The taskbar hides a navigation button that a status bar disable flag turns off.
-        val disabled =
+        // The launcher's taskbar keeps its state as named flags, which show why it hides a button.
+        val flags =
             device
-                .executeShellCommand("dumpsys statusbar")
+                .executeShellCommand("dumpsys activity service TouchInteractionService")
                 .lineSequence()
-                .filter { "disable" in it.lowercase() }
-                .take(MAX_DISABLE_LINES)
+                .filter { "mState=" in it || "FLAG_" in it }
+                .take(MAX_STATE_LINES)
                 .joinToString(" | ") { it.trim() }
-        return "Fixture bars visible: $bars. Windows: $names. Status bar disable state: $disabled. " +
+        return "Fixture bars visible: $bars. Windows: $names. Taskbar state: $flags. " +
             "Taskbar nodes: ${taskbar?.let(::nodes) ?: "no Taskbar window"}."
     }
 
@@ -583,6 +583,11 @@ class ShieldTest {
     private fun uiAutomation() = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
 
     private fun keyguardLocked() = instrumentation.targetContext.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    private fun screenOff() {
+        screenCycled = true
+        device.sleep()
+    }
 
     private fun setPin() {
         device.executeShellCommand("locksettings set-pin $PIN")
@@ -716,7 +721,7 @@ class ShieldTest {
         const val REVEAL_TRIES = 3
         const val REVEAL_WAIT_MS = 4_000L
         const val MAX_NODES = 40
-        const val MAX_DISABLE_LINES = 8
+        const val MAX_STATE_LINES = 12
         const val THREE_BUTTON = "com.android.internal.systemui.navbar.threebutton"
         const val PIN = "1234"
         const val PIN_PAD_MS = 5_000L
