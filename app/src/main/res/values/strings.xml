@@ -69,5 +69,5 @@
     <string name="others_on">These accessibility services are on: %1$s. Turn off the service of the old lock app, because two lock overlays conflict.</string>
 
     <string name="unlock_title">5. How to end a lock</string>
-    <string name="unlock_steps">Tap the screen once. A lock icon shows in a bottom corner for 3 seconds. Press and hold the icon for the hold time. Then pass the check, if one is set, and tap End lock. A restart of the tablet also ends the lock.</string>
+    <string name="unlock_steps">Tap the screen once. A lock icon shows for 3 seconds, in a bottom corner or where you moved it. Press and hold the icon for the hold time. Then pass the check, if one is set, and tap End lock. A restart of the tablet also ends the lock.</string>
 </resources>

@@ -37,12 +37,12 @@ A new release installs over the old one, and the service stays on.
 
 ** Start a lock
 
-- *Tile:* start the video or the app. Swipe down from the top edge and tap *Lock*. The lock shields the app in front. If the service is off, the tile opens Toddler Lock.
+- *Tile:* start the video or the app. Swipe down from the top edge and tap *Lock*. The lock shields the app in front. If the service is off, the tile shows *Service off*, and a tap opens Toddler Lock.
 - *Main screen:* tick the apps that the child can use, then tap *Start the lock*. One app opens at once. Two or more apps open the grid.
 
 ** End a lock
 
-1. Tap the screen once. In the one-app and several-apps modes, tap a band over a system bar. A lock icon shows in the bottom right corner for 3 seconds. In a right-to-left language, it shows in the bottom left corner.
+1. Tap the screen once. In the one-app and several-apps modes, tap a band over a system bar. A lock icon shows for 3 seconds, in the bottom right corner or where you moved it. In a right-to-left language, the default corner is the bottom left.
 2. Press and hold the icon for the hold time. A ring fills while you hold. The tap that shows the icon does not count as a hold.
 3. Pass the unlock check, if one is set.
 4. The parent panel opens. Tap *End lock*.
@@ -51,6 +51,7 @@ The parent panel also has these buttons:
 
 - *Allow touch* or *Block touch* changes the touch mode of the lock.
 - *More time* adds 10 minutes. It shows only when the lock has a time limit.
+- *Move the lock icon* lets you drag the icon along the bars at the edges of the screen. When you lift your finger, the icon goes to the nearest bar. Later locks keep that place.
 
 The panel and the keypad close after 10 seconds with no tap. The lock stays on.
 
@@ -77,7 +78,8 @@ The lock uses no device owner, so these limits apply:
 - In the one-app and several-apps modes, a full-screen app gets no touch in the bands at the top and bottom edges.
 - In the one-app and several-apps modes, a tap on a pop-up notification opens that app until the lock returns the child, in less than a second. Do Not Disturb prevents this.
 - In the one-app and several-apps modes, the lock covers the system Back button. The child uses the controls of the app.
-- A vendor battery manager that stops the service ends the lock.
+- A vendor battery manager that stops the service ends the lock. A force stop also turns the service off. The *Setup* section shows the time and the reason of the last stop of the app.
+- An accessibility shortcut turns the service off and ends the lock. Assign no shortcut, such as the floating accessibility button or the volume-key shortcut, to Toddler Lock.
 - The version code of a release is the number of the workflow run. A later run always installs as an update, even when its version name is lower. See [[*Release][Release]].
 - Advanced Protection mode must stay off. It blocks apps that do not come from an app store, and on Android 17 it also removes accessibility access from this kind of app. (From press reports, not checked.)
 - Google developer verification might refuse an APK from an unregistered developer on certified devices from 2027. (From press reports, not checked.)
