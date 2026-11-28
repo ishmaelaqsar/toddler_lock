@@ -131,12 +131,14 @@ class ShieldView(
     }
 
     fun openKeypad(ask: Ask) {
+        log("Keypad opens: ${if (ask.shown == null) "PIN" else "digits to copy"}")
         holdRing.visibility = INVISIBLE
         keypad.open(ask.shown, ask.challenge)
         applyTouchableRegion()
     }
 
     fun openPanel() {
+        log("Parent panel opens")
         holdRing.visibility = INVISIBLE
         panel.open(session)
         applyTouchableRegion()
@@ -144,6 +146,7 @@ class ShieldView(
 
     /** The next drag places the lock icon. When the finger lifts, the icon goes to the nearest bar. */
     fun startMove() {
+        log("Icon move starts")
         moving = true
         holdRing.moving = true
         moveHint.visibility = VISIBLE
@@ -152,6 +155,7 @@ class ShieldView(
     }
 
     private fun endMove(place: IconPlace?) {
+        log("Icon move ends: ${place ?: "no change"}")
         removeCallbacks(moveTimeout)
         moving = false
         holdRing.moving = false
@@ -218,6 +222,7 @@ class ShieldView(
         strips = strips(width, height, sides)
         apps = appsButtonBox(width, height, sides, minSize)
         icon = iconBox(prefs.iconPlace, width, height, sides, minSize, rtl = layoutDirection == LAYOUT_DIRECTION_RTL, apps)
+        log("Measure ${width}x$height: navigation bar $nav, bars $sides, icon $icon${if (barsKnown) "" else ", bar not known: all touch"}")
         appsIcon.setBounds(
             apps.left + apps.width / 4,
             apps.top + apps.height / 4,
@@ -289,16 +294,22 @@ class ShieldView(
                 val x = event.getX(index)
                 val y = event.getY(index)
                 if (showsApps() && apps.contains(x, y)) service.openHome()
-                if (hold.down(pointer, icon.contains(x, y), event.eventTime)) postDelayed(finish, hold.holdMs)
+                if (hold.down(pointer, icon.contains(x, y), event.eventTime)) {
+                    log("Hold starts")
+                    postDelayed(finish, hold.holdMs)
+                }
                 holdRing.postInvalidateDelayed(REVEAL_MS)
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                val holding = hold.active
                 hold.up(pointer)
+                if (holding && !hold.active) log("Hold released early")
                 if (!hold.active) removeCallbacks(finish)
             }
 
             MotionEvent.ACTION_CANCEL -> {
+                if (hold.active) log("Hold cancelled by the system")
                 hold.cancel()
                 removeCallbacks(finish)
             }
@@ -310,6 +321,7 @@ class ShieldView(
     // A new shield follows after the screen comes back, and the service sends a complete hold to it.
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        log("Shield window removed${if (hold.active) ", hold cancelled" else ""}")
         removeCallbacks(finish)
         removeCallbacks(remeasure)
         removeCallbacks(moveTimeout)

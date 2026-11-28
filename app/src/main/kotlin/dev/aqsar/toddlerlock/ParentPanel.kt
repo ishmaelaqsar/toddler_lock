@@ -20,7 +20,11 @@ class ParentPanel(
     internal val moreTime = button(R.string.more_time) { service.moreTime() }
     internal val moveIcon = button(R.string.move_icon) { service.moveIcon() }
     internal val endLock = button(R.string.end_lock) { service.stopLock() }
-    private val timeout = Runnable { close() }
+    private val timeout =
+        Runnable {
+            log("Parent panel closes after no tap")
+            close()
+        }
 
     init {
         orientation = VERTICAL

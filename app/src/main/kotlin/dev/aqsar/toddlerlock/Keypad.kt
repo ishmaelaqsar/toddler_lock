@@ -30,7 +30,11 @@ class Keypad(
             }
         }
     private var challenge: Challenge? = null
-    private val timeout = Runnable { close() }
+    private val timeout =
+        Runnable {
+            log("Keypad closes after no entry")
+            close()
+        }
 
     init {
         orientation = VERTICAL
@@ -70,6 +74,7 @@ class Keypad(
         val challenge = challenge ?: return
         val result = challenge.type(digit)
         entry.text = context.getString(R.string.keypad_dot).repeat(challenge.typed)
+        if (result != Challenge.Result.MORE) log("Unlock check: $result")
         when (result) {
             Challenge.Result.MORE -> {
                 restartTimeout()

@@ -84,6 +84,21 @@ The lock uses no device owner, so these limits apply:
 - Advanced Protection mode must stay off. It blocks apps that do not come from an app store, and on Android 17 it also removes accessibility access from this kind of app. (From press reports, not checked.)
 - Google developer verification might refuse an APK from an unregistered developer on certified devices from 2027. (From press reports, not checked.)
 
+** Debug log
+
+The app writes each state change to the Android log under the tag ~ToddlerLock~: the service, the screen and lock screen state, each lock and session change, each window event and the guard action, the shield measure, the hold, the parent panel, the keypad results, and the tile taps. The log has no PIN and no digits of the unlock check.
+
+With wireless debugging on the tablet, the build container can read the log, with no Android tools on the host:
+
+#+BEGIN_SRC bash
+docker run -it --rm -v toddler_lock_adb:/root/.android ghcr.io/cirruslabs/android-sdk:36 bash
+adb pair <tablet-ip>:<pair-port>     # once, with the code that the tablet shows
+adb connect <tablet-ip>:<port>
+adb logcat -s ToddlerLock
+#+END_SRC
+
+When an end-to-end test fails, its message holds the app log of that test.
+
 ** Project layout
 
 #+BEGIN_SRC text
@@ -94,6 +109,7 @@ app/src/main/kotlin/dev/aqsar/toddlerlock/
   HoldRing.kt  Keypad.kt  ParentPanel.kt
                             the views on the lock window
   Prefs.kt                  the parent's choices and the saved lock
+  AppLog.kt                 the log tag of the app
   MainActivity.kt           the main screen: app picker, settings, setup checklist
   ChildLauncherActivity.kt  the grid of the allowed apps
   LockTileService.kt        the Quick Settings tile

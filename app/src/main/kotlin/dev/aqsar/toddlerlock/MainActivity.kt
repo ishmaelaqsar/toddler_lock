@@ -157,6 +157,7 @@ class MainActivity : Activity() {
 
     private fun start() {
         val service = LockService.instance ?: return
+        log("Main screen: start a lock for ${picked().size} apps")
         service.startApps(picked())
         // The guard never bounces the own app. If the child leaves the picked app, the setup
         // screen must not be under it.

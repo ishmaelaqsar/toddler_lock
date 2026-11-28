@@ -74,6 +74,7 @@ class ShieldTest {
         // Without this flag, the test harness turns LockService off.
         Configurator.getInstance().setUiAutomationFlags(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
         device = UiDevice.getInstance(instrumentation)
+        device.executeShellCommand("logcat -c")
         // A session that an earlier run saved comes back when the service connects.
         prefs.session = null
         // The start of the instrumentation force-stops the app, and a force stop turns the service off.
@@ -214,7 +215,7 @@ class ShieldTest {
         val backMs = SystemClock.uptimeMillis() - startedMs
         val times = "Settings left the front: $gone, after $goneMs ms. The allowed app came back: $back, after $backMs ms."
         val service = LockService.instance
-        val state = "Service away: ${service?.away}, touch: ${service?.session?.touch}."
+        val state = "Service away: ${service?.away}, touch: ${service?.session?.touch}. ${appLog()}"
         assertTrue("$times $state ${inFront()}", gone && back)
     }
 
@@ -511,7 +512,7 @@ class ShieldTest {
 
     private fun waitShown(view: View) {
         val shown = waitFor { onMain { view.isShown } }
-        assertTrue("${view.javaClass.simpleName} is not shown. $holdNote Locked: ${LockService.instance?.locked}.", shown)
+        assertTrue("${view.javaClass.simpleName} is not shown. $holdNote Locked: ${LockService.instance?.locked}. ${appLog()}", shown)
     }
 
     private fun startSettings() {
@@ -624,6 +625,15 @@ class ShieldTest {
 
     private fun keyguardLocked() = instrumentation.targetContext.getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
+    /** The last lines of the app log of this test. The setup clears the log, so earlier tests do not show. */
+    private fun appLog() =
+        device
+            .executeShellCommand("logcat -d -s $TAG:I")
+            .lines()
+            .filter { TAG in it }
+            .takeLast(MAX_LOG_LINES)
+            .joinToString(prefix = "App log: ", separator = " | ") { it.substringAfter("$TAG: ") }
+
     private fun screenOff() {
         screenCycled = true
         device.sleep()
@@ -735,7 +745,7 @@ class ShieldTest {
     ) {
         var seen = read()
         waitFor(timeoutMs) { read().also { seen = it } == expected }
-        if (seen != expected) fail("$message: expected $expected, saw $seen. ${detail()}")
+        if (seen != expected) fail("$message: expected $expected, saw $seen. ${detail()} ${appLog()}")
     }
 
     private fun waitFor(
@@ -762,6 +772,7 @@ class ShieldTest {
         const val REVEAL_WAIT_MS = 4_000L
         const val MAX_NODES = 40
         const val MAX_STATE_LINES = 24
+        const val MAX_LOG_LINES = 60
         const val THREE_BUTTON = "com.android.internal.systemui.navbar.threebutton"
         const val PIN = "1234"
         const val PIN_PAD_MS = 5_000L

@@ -35,6 +35,7 @@ class LockService : AccessibilityService() {
     private val prefs by lazy { Prefs(this) }
     private val expire =
         Runnable {
+            log("Time is up")
             session?.let { setSession(it.expire()) }
             pauseMedia()
         }
@@ -58,7 +59,9 @@ class LockService : AccessibilityService() {
                 context: Context,
                 intent: Intent,
             ) {
+                val before = away
                 away = awayNow()
+                log("Screen ${intent.action?.substringAfterLast('.')}: away $before -> $away")
                 session?.let(::setSession)
             }
         }
@@ -77,10 +80,13 @@ class LockService : AccessibilityService() {
         // might not get it. Only the system can send these protected broadcasts.
         registerReceiver(screen, filter, RECEIVER_EXPORTED)
         away = awayNow()
-        restore(prefs.session, bootCount())?.let(::startLock)
+        val restored = restore(prefs.session, bootCount())
+        log("Service connected: away $away, saved session $restored")
+        restored?.let(::startLock)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        log("Service unbound")
         unregisterReceiver(screen)
         stopLock()
         instance = null
@@ -90,16 +96,19 @@ class LockService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         syncAway()
         val pkg = event.packageName?.toString()
+        val className = event.className?.toString()
         val keyboard = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.substringBefore('/')
         topWindow = frontAfter(topWindow, pkg, keyboard) { true }
         front = frontAfter(front, pkg, keyboard, ::hasLaunchIcon)
-        val session = session ?: return
-        when (guard.decide(session, pkg, event.className?.toString(), packageName, keyboard, away, SystemClock.uptimeMillis())) {
-            Guard.Action.NONE -> Unit
+        val session = session
+        val action = session?.let { guard.decide(it, pkg, className, packageName, keyboard, away, SystemClock.uptimeMillis()) }
+        log("Window $pkg/$className: app in front $front, guard ${action ?: "off"}")
+        when (action) {
+            null, Guard.Action.NONE -> Unit
             Guard.Action.DISMISS_SHADE -> dismissShade()
             Guard.Action.CLOSE_POWER_MENU -> closePowerMenu()
             Guard.Action.BOUNCE -> bounce(pkg!!)
-            Guard.Action.BLOCK -> setSession(session.blocked())
+            Guard.Action.BLOCK -> setSession(session!!.blocked())
         }
     }
 
@@ -116,6 +125,7 @@ class LockService : AccessibilityService() {
 
     internal fun startLock(session: Session) {
         away = awayNow()
+        log("Lock starts: $session, away $away")
         if (!away) dismissShade()
         guard = Guard()
         setSession(session)
@@ -125,6 +135,7 @@ class LockService : AccessibilityService() {
     internal fun onHold() {
         val shield = overlays?.shield ?: return
         val ask = askAfterHold(prefs.check, prefs.pin, Random)
+        log("Hold complete: ${if (ask == null) "parent panel" else "unlock check"}")
         if (ask == null) shield.openPanel() else shield.openKeypad(ask)
     }
 
@@ -133,18 +144,22 @@ class LockService : AccessibilityService() {
     }
 
     internal fun switchTouch() {
+        log("Parent panel: switch touch")
         session?.let { setSession(it.switchTouch()) }
     }
 
     internal fun moveIcon() {
+        log("Parent panel: move the lock icon")
         overlays?.shield?.startMove()
     }
 
     internal fun moreTime() {
+        log("Parent panel: more time")
         session?.let { setSession(it.extend(SystemClock.elapsedRealtime(), MORE_TIME_MS)) }
     }
 
     fun stopLock() {
+        if (session != null) log("Lock ends")
         handler.removeCallbacksAndMessages(null)
         overlays?.remove()
         overlays = null
@@ -156,11 +171,14 @@ class LockService : AccessibilityService() {
         this.session = session
         prefs.session = session.encode(bootCount())
         if (away) {
+            if (overlays != null) log("Shield away")
             overlays?.remove()
             overlays = null
         } else if (overlays == null) {
+            log("Shield shown")
             overlays = Overlays(this, prefs.holdSeconds * 1_000L).apply { show() }
         }
+        log("Session $session")
         overlays?.shield?.show(session)
         handler.removeCallbacks(expire)
         val remainingMs = session.remainingMs(SystemClock.elapsedRealtime())
@@ -178,7 +196,10 @@ class LockService : AccessibilityService() {
     // Back first, because it closes a foreign screen inside the allowed app, for example a browser tab.
     private fun bounce(foreign: String) {
         performGlobalAction(GLOBAL_ACTION_BACK)
-        handler.postDelayed({ if (topWindow == foreign) openHome() }, Guard.RECHECK_MS)
+        handler.postDelayed({
+            log("After Back: window in front $topWindow")
+            if (topWindow == foreign) openHome()
+        }, Guard.RECHECK_MS)
     }
 
     private fun hasLaunchIcon(pkg: String) = launchIcons.getOrPut(pkg) { packageManager.getLaunchIntentForPackage(pkg) != null }
@@ -192,6 +213,7 @@ class LockService : AccessibilityService() {
             } else {
                 session.allowed.firstOrNull()?.let(packageManager::getLaunchIntentForPackage)
             }
+        log("Open the allowed app: ${intent?.component ?: "no launch intent"}")
         intent?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let(::startActivity)
     }
 
@@ -207,6 +229,7 @@ class LockService : AccessibilityService() {
     private fun syncAway() {
         val now = awayNow()
         if (now == away) return
+        log("Away $away -> $now after a window event")
         away = now
         session?.let(::setSession)
     }

@@ -18,6 +18,7 @@ class LockTileService : TileService() {
 
     override fun onClick() {
         val service = LockService.instance
+        log("Tile tap: service ${if (service != null) "on" else "off, open the app"}")
         if (service != null) {
             service.startShield()
             return
