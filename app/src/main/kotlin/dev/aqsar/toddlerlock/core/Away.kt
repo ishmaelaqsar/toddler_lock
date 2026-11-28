@@ -1,13 +1,10 @@
 package dev.aqsar.toddlerlock.core
 
-enum class ScreenEvent { OFF, ON, USER_PRESENT }
-
-/** Away means the screen is off or the lock screen is up. The shield then steps aside, so the parent can unlock. */
-fun awayAfter(
-    event: ScreenEvent,
+/**
+ * Away means the screen is off or the lock screen is up. The shield then steps aside, so the parent can unlock.
+ * It comes from the live state, not from the order of the screen broadcasts, which can come late or not at all.
+ */
+fun isAway(
+    interactive: Boolean,
     keyguardLocked: Boolean,
-) = when (event) {
-    ScreenEvent.OFF -> true
-    ScreenEvent.ON -> keyguardLocked
-    ScreenEvent.USER_PRESENT -> false
-}
+) = !interactive || keyguardLocked

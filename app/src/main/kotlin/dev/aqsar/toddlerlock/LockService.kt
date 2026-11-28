@@ -17,12 +17,11 @@ import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import dev.aqsar.toddlerlock.core.Guard
 import dev.aqsar.toddlerlock.core.SYSTEM_UI
-import dev.aqsar.toddlerlock.core.ScreenEvent
 import dev.aqsar.toddlerlock.core.Session
 import dev.aqsar.toddlerlock.core.Touch
 import dev.aqsar.toddlerlock.core.askAfterHold
-import dev.aqsar.toddlerlock.core.awayAfter
 import dev.aqsar.toddlerlock.core.encode
+import dev.aqsar.toddlerlock.core.isAway
 import dev.aqsar.toddlerlock.core.restore
 import kotlin.random.Random
 
@@ -47,19 +46,14 @@ class LockService : AccessibilityService() {
     private var away = false
 
     // Handler time stops in deep sleep, so each screen event also schedules the time limit again.
+    // The action does not matter, because the state comes from a live read.
     private val screen =
         object : BroadcastReceiver() {
             override fun onReceive(
                 context: Context,
                 intent: Intent,
             ) {
-                val event =
-                    when (intent.action) {
-                        Intent.ACTION_SCREEN_OFF -> ScreenEvent.OFF
-                        Intent.ACTION_SCREEN_ON -> ScreenEvent.ON
-                        else -> ScreenEvent.USER_PRESENT
-                    }
-                away = awayAfter(event, keyguardLocked())
+                away = awayNow()
                 session?.let(::setSession)
             }
         }
@@ -74,9 +68,10 @@ class LockService : AccessibilityService() {
                 addAction(Intent.ACTION_SCREEN_ON)
                 addAction(Intent.ACTION_USER_PRESENT)
             }
-        registerReceiver(screen, filter, RECEIVER_NOT_EXPORTED)
-        val interactive = getSystemService(PowerManager::class.java).isInteractive
-        away = awayAfter(if (interactive) ScreenEvent.ON else ScreenEvent.OFF, keyguardLocked())
+        // SystemUI, not the system server, sends USER_PRESENT, and a receiver that is not exported
+        // might not get it. Only the system can send these protected broadcasts.
+        registerReceiver(screen, filter, RECEIVER_EXPORTED)
+        away = awayNow()
         restore(prefs.session, bootCount())?.let(::startLock)
     }
 
@@ -88,6 +83,7 @@ class LockService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        syncAway()
         val pkg = event.packageName?.toString()
         val keyboard = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.substringBefore('/')
         // The shade and the keyboard sit over an app, so they do not change the app in front.
@@ -114,6 +110,7 @@ class LockService : AccessibilityService() {
     }
 
     internal fun startLock(session: Session) {
+        away = awayNow()
         if (!away) dismissShade()
         guard = Guard()
         setSession(session)
@@ -194,7 +191,20 @@ class LockService : AccessibilityService() {
         dismissShade()
     }
 
-    private fun keyguardLocked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+    // A window change follows each unlock and each lock screen, so a lost or early screen broadcast
+    // cannot leave the shield away, or over the PIN pad.
+    private fun syncAway() {
+        val now = awayNow()
+        if (now == away) return
+        away = now
+        session?.let(::setSession)
+    }
+
+    private fun awayNow() =
+        isAway(
+            interactive = getSystemService(PowerManager::class.java).isInteractive,
+            keyguardLocked = getSystemService(KeyguardManager::class.java).isKeyguardLocked,
+        )
 
     private fun bootCount() = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, 0)
 
