@@ -241,6 +241,14 @@ class ShieldView(
         return true
     }
 
+    // A new shield follows after the screen comes back, and the service sends a complete hold to it.
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        removeCallbacks(finish)
+        removeCallbacks(remeasure)
+        hold.cancel()
+    }
+
     @SuppressLint("ClickableViewAccessibility") // With a dialog open, a touch outside its buttons stops here.
     override fun onTouchEvent(event: MotionEvent) = true
 
