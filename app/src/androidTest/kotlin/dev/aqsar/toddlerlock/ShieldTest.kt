@@ -553,12 +553,13 @@ class ShieldTest {
         val windows = uiAutomation().windows
         val names = windows.joinToString { "${it.title} (${it.root?.packageName})" }
         val taskbar = windows.firstOrNull { it.title?.toString() == "Taskbar" }?.root
-        // The launcher's taskbar keeps its state as named flags, which show why it hides a button.
+        // The launcher's taskbar keeps its state as named flags, and its own navigation mode, which
+        // show why it hides a button.
         val flags =
             device
                 .executeShellCommand("dumpsys activity service TouchInteractionService")
                 .lineSequence()
-                .filter { "mState=" in it || "FLAG_" in it }
+                .filter { "mState=" in it || "FLAG_" in it || "avigation" in it || "ThreeButton" in it }
                 .take(MAX_STATE_LINES)
                 .joinToString(" | ") { it.trim() }
         return "Fixture bars visible: $bars. Windows: $names. Taskbar state: $flags. " +
@@ -721,7 +722,7 @@ class ShieldTest {
         const val REVEAL_TRIES = 3
         const val REVEAL_WAIT_MS = 4_000L
         const val MAX_NODES = 40
-        const val MAX_STATE_LINES = 12
+        const val MAX_STATE_LINES = 24
         const val THREE_BUTTON = "com.android.internal.systemui.navbar.threebutton"
         const val PIN = "1234"
         const val PIN_PAD_MS = 5_000L
