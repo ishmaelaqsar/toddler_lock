@@ -103,6 +103,10 @@
             style="@style/Row" />
 
         <TextView
+            android:id="@+id/last_exit"
+            style="@style/Row" />
+
+        <TextView
             style="@style/Row"
             android:text="@string/service_steps" />
 

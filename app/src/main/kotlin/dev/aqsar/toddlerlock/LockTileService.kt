@@ -10,6 +10,8 @@ class LockTileService : TileService() {
     override fun onStartListening() {
         qsTile?.run {
             state = Tile.STATE_INACTIVE
+            // With the service off, a tap opens the app in place of a lock, so the tile says why.
+            subtitle = if (LockService.instance == null) getString(R.string.tile_service_off) else null
             updateTile()
         }
     }

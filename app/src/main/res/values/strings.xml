@@ -3,6 +3,7 @@
     <string name="app_name">Toddler Lock</string>
     <string name="service_description">Toddler Lock covers the screen, the system bars included, so that a child cannot leave the app or video. It reads only the names of the app and the window in front. It does not read the content of the screen.</string>
     <string name="tile_label">Lock</string>
+    <string name="tile_service_off">Service off</string>
     <string name="child_launcher_label">Apps</string>
 
     <string name="start_title">Start a lock</string>
@@ -42,6 +43,15 @@
     <string name="service_title">2. Accessibility service</string>
     <string name="service_on">The Toddler Lock service is on.</string>
     <string name="service_off">The Toddler Lock service is off.</string>
+    <string name="service_not_running">The Toddler Lock service is on in Accessibility settings, but it does not run. Turn it off and on again.</string>
+    <string name="last_exit">The app last stopped on %1$s: %2$s.</string>
+    <string name="last_exit_none">Android has no record of a stop of the app.</string>
+    <string name="exit_force_stop">force stop. A force stop turns the service off</string>
+    <string name="exit_crash">crash</string>
+    <string name="exit_anr">the app did not respond</string>
+    <string name="exit_low_memory">low memory</string>
+    <string name="exit_update">app update</string>
+    <string name="exit_other">reason %1$d, %2$s</string>
     <string name="service_steps">To turn it on:\n1. Open Accessibility settings and tap Toddler Lock. Android shows a \"Restricted setting\" dialog, because this app does not come from an app store.\n2. Open App info. Tap the three-dot menu, then Allow restricted settings. This item shows only after the dialog of step 1.\n3. Open Accessibility settings again and turn on Toddler Lock.</string>
     <string name="open_accessibility">Accessibility settings</string>
     <string name="open_app_info">App info</string>

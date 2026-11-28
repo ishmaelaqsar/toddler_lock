@@ -3,6 +3,8 @@ package dev.aqsar.toddlerlock
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.app.StatusBarManager
 import android.content.ComponentName
 import android.content.Intent
@@ -10,6 +12,7 @@ import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.text.format.DateUtils
 import android.view.View
 import android.view.accessibility.AccessibilityManager
 import android.widget.CheckBox
@@ -51,7 +54,14 @@ class MainActivity : Activity() {
         super.onResume()
         refreshStart()
         findViewById<TextView>(R.id.nav_status).setText(if (navMode() == NAV_THREE_BUTTON) R.string.nav_ok else R.string.nav_warning)
-        findViewById<TextView>(R.id.service_status).setText(if (LockService.instance != null) R.string.service_on else R.string.service_off)
+        findViewById<TextView>(R.id.service_status).setText(
+            when {
+                LockService.instance != null -> R.string.service_on
+                serviceEnabled() -> R.string.service_not_running
+                else -> R.string.service_off
+            },
+        )
+        findViewById<TextView>(R.id.last_exit).text = lastExit()
         val others =
             getSystemService(AccessibilityManager::class.java)
                 .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
@@ -151,6 +161,31 @@ class MainActivity : Activity() {
         // The guard never bounces the own app. If the child leaves the picked app, the setup
         // screen must not be under it.
         finish()
+    }
+
+    // A service that is on in Settings but does not run has stopped, for example after a crash.
+    private fun serviceEnabled(): Boolean {
+        val service = ComponentName(this, LockService::class.java)
+        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
+        return enabled.split(':').any { ComponentName.unflattenFromString(it) == service }
+    }
+
+    // A force stop turns the service off with no message, so the last exit shows what stopped it.
+    private fun lastExit(): String {
+        val exit =
+            getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(packageName, 0, 1).firstOrNull()
+                ?: return getString(R.string.last_exit_none)
+        val time = DateUtils.formatDateTime(this, exit.timestamp, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME)
+        val reason =
+            when (exit.reason) {
+                ApplicationExitInfo.REASON_USER_REQUESTED -> getString(R.string.exit_force_stop)
+                ApplicationExitInfo.REASON_CRASH, ApplicationExitInfo.REASON_CRASH_NATIVE -> getString(R.string.exit_crash)
+                ApplicationExitInfo.REASON_ANR -> getString(R.string.exit_anr)
+                ApplicationExitInfo.REASON_LOW_MEMORY -> getString(R.string.exit_low_memory)
+                ApplicationExitInfo.REASON_PACKAGE_UPDATED -> getString(R.string.exit_update)
+                else -> getString(R.string.exit_other, exit.reason, exit.description.orEmpty())
+            }
+        return getString(R.string.last_exit, time, reason)
     }
 
     // No public API gives the navigation mode.
